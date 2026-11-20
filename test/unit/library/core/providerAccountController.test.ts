@@ -500,6 +500,20 @@ describe('providerAccountController · the sign-in', () => {
         expect(auth.dropRequestLimits).toHaveBeenCalled();
     });
 
+    it('cancels a pending form authorization when a different provider starts sign-in', async () => {
+        const pending = deferred<void>();
+        submitLoginForm.mockReturnValueOnce(pending.promise);
+        const controller = createController();
+        const form = controller.submitFormLogin('webby', { clientId: 'test' });
+        const signal = submitLoginForm.mock.calls[0]?.[2];
+        await controller.startLogin('gamma');
+        expect(signal?.aborted).toBe(true);
+        pending.resolve(undefined);
+        await expect(form).resolves.toMatchObject({ outcome: 'activation-declined' });
+        expect(controller.getSnapshot().login?.providerId).toBe('gamma');
+        expect(refresh).not.toHaveBeenCalled();
+    });
+
     it('closes the sign-in: cancels the session, clears the snapshot and voids a pending method discovery', async () => {
         const controller = createController();
         await controller.startLogin('gamma');

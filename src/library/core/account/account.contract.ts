@@ -524,7 +524,7 @@ export type LibraryProviderAccountPort = {
     /** 读这个平台的账号；sign-in 时回 false 表示确认了却没有人登录着（失败），sync 时回 false 表示没读全。从不 reject。 */
     refresh(providerId: OnlineProviderId, reason: LibraryAccountRefreshReason): Promise<boolean>;
     /** 提交表单式登录（FormLogin 渲染的字段，走 provider 的 submitLoginForm）。失败抛错，由表单显示。 */
-    submitLoginForm(providerId: OnlineProviderId, values: Record<string, string>): Promise<void>;
+    submitLoginForm(providerId: OnlineProviderId, values: Record<string, string>, signal?: AbortSignal): Promise<void>;
     /** 退出这个平台的登录：账号离开、平台被告知、存着的账号去掉。 */
     logout(providerId: OnlineProviderId): Promise<void>;
     /** 退出之前问用的人；removesSongs：播放器里有这个平台的歌（退出时会被移出）。回 false 就不退。 */

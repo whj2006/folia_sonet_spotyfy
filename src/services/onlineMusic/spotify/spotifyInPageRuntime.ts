@@ -7,7 +7,6 @@ import {
     refreshSpotifyNativeSession,
     requestSpotifyNativeSignIn,
 } from './spotifyNative';
-import { spotifyId } from './spotifyNormalize';
 
 // src/services/onlineMusic/spotify/spotifyInPageRuntime.ts
 //
@@ -32,15 +31,17 @@ import { spotifyId } from './spotifyNormalize';
 const API = 'https://api.spotify.com/v1';
 /** 公开 API 一页最多 50 行；下游按「实际给了几行」翻页，少给只是多请求几次。 */
 const MAX_ROWS = 50;
+const LIBRARY_CHECK_LIMIT = 40;
 /** 一次登录最多等这么久，与原生侧（FoliaSpotifyPlugin）一致。 */
 const LOGIN_TTL_MS = 10 * 60 * 1000;
 
 /** 桌面端那 12 个 query 里，公开 Web API 没有对应物件的。 */
 const UNSUPPORTED_QUERIES = new Set(['home', 'homeSection', 'browsePage', 'queryWhatsNewFeed']);
-// 播歌与写操作：本轮不做（播歌要 librespot，写操作等取数稳了再说）。
+// Android uses the separate Connect route for playback, with no direct audio URL or caching.
 const UNSUPPORTED = new Set(['audio', 'audio_kept', 'audio_keep', 'radio', 'playlist_edit', 'playlist_create']);
 
 type Session = {
+    clientId: string;
     accessToken: string;
     refreshToken: string;
     /** 过期时刻（epoch ms）。 */
@@ -48,19 +49,28 @@ type Session = {
 };
 
 let session: Session | null = null;
+let sessionRevision = 0;
+let pendingRefresh: { session: Session; request: Promise<string> } | null = null;
 
 export const isSignedInSpotifyInPage = (): boolean => session !== null;
 
 /** token 快过期就先续一次（提前 60 秒）。 */
 const ensureFreshToken = async (): Promise<string> => {
-    if (!session) throw new OnlineProviderError('auth-required', 'Spotify is not signed in', 'spotify');
-    if (Date.now() < session.expiresAtMs - 60_000) return session.accessToken;
-    if (!isSpotifyNativeAvailable() || !session.refreshToken) return session.accessToken;
-    const result = await refreshSpotifyNativeSession(session.refreshToken);
-    if (!result.ok) throw new OnlineProviderError('auth-required', result.error.message, 'spotify', result.error.code);
-    const { accessToken, refreshToken, expiresInMs } = result.session;
-    session = { accessToken, refreshToken: refreshToken || session.refreshToken, expiresAtMs: Date.now() + expiresInMs };
-    return session.accessToken;
+    const current = session;
+    if (!current) throw new OnlineProviderError('auth-required', 'Spotify is not signed in', 'spotify');
+    if (Date.now() < current.expiresAtMs - 60_000) return current.accessToken;
+    if (pendingRefresh?.session === current) return await pendingRefresh.request;
+    const request = refreshSpotifyNativeSession(current.clientId, current.refreshToken).then(result => {
+        if (session !== current) throw new OnlineProviderError('auth-required', 'Spotify sign-in changed', 'spotify');
+        if (!result.ok) throw new OnlineProviderError(result.error.code === 'network' ? 'network' : 'auth-required', result.error.message, 'spotify', result.error.code);
+        const { accessToken, refreshToken, expiresInMs } = result.session;
+        session = { clientId: current.clientId, accessToken, refreshToken: refreshToken || current.refreshToken, expiresAtMs: Date.now() + expiresInMs };
+        return accessToken;
+    }).finally(() => {
+        if (pendingRefresh?.request === request) pendingRefresh = null;
+    });
+    pendingRefresh = { session: current, request };
+    return await request;
 };
 
 /*
@@ -87,12 +97,14 @@ const readRetryAfterMs = (response: Response): number | undefined => {
     return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
 };
 
-const call = async (path: string, token: string): Promise<any> => {
+const requestSpotifyJson = async <T>(path: string, token: string, method = 'GET', body?: object): Promise<T | null> => {
     const response = await createNativeFetch()(`${API}${path}`, {
-        headers: { ...REQUEST_HEADERS, Authorization: `Bearer ${token}` },
+        method,
+        headers: { ...REQUEST_HEADERS, Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
     });
     if (response.status === 401) throw new OnlineProviderError('auth-required', 'Spotify said the sign-in is no longer valid', 'spotify');
-    if (response.status === 403) throw new OnlineProviderError('not-playable', 'Spotify refused this request', 'spotify');
+    if (response.status === 403) throw new OnlineProviderError('not-playable', 'Spotify refused this request', 'spotify', undefined, 403);
     if (!response.ok) {
         // 状态与「要等多久」挂在错上：共用的失败规则认的是 `httpStatus` / `retryAfterMs`，
         // 只看 `code` 的话 429 与真的连不上是同一件事（都是 network）。
@@ -105,13 +117,35 @@ const call = async (path: string, token: string): Promise<any> => {
             readRetryAfterMs(response),
         );
     }
-    return response.json().catch(() => null);
+    if (response.status === 204) return null;
+    return await response.json().catch(() => null) as T | null;
 };
+
+const call = async (path: string, token: string): ReturnType<Response['json']> => {
+    return await requestSpotifyJson(path, token);
+};
+
+/** Spotify Connect commands share the same native request and session as the Android catalog. */
+export const requestSpotifyAndroidPlayer = async <T>(path: string, method?: 'PUT', body?: object): Promise<T | null> => (
+    await requestSpotifyJson<T>(`/me/player${path}`, await ensureFreshToken(), method, body)
+);
 
 // ─── 形状翻译：公开 Web API → 桌面端那套内部形状 ────────────────────────────────────
 // 下面每个 `…Of` 的字段名都对着 spotifyNormalize.ts 里那几个 interface，改那边要一起改。
 
 type WebImage = { url?: string; width?: number | null };
+type WebPageCount = { total?: number };
+type WebPlaylistPage = WebPageCount & { items?: Array<{ item?: unknown; track?: unknown }> };
+type WebPlaylist = {
+    id?: string;
+    uri?: string;
+    name?: string;
+    description?: string | null;
+    images?: WebImage[];
+    owner?: { id?: string; display_name?: string | null };
+    items?: WebPageCount;
+    tracks?: WebPageCount;
+};
 
 const sources = (images: WebImage[] | undefined): Array<{ url: string; width: number | null }> => (
     (images ?? []).map(image => ({ url: String(image?.url ?? ''), width: image?.width ?? null }))
@@ -165,14 +199,14 @@ const artistOf = (artist: any): any => ({
     visuals: { avatarImage: { sources: sources(artist?.images) } },
 });
 
-const playlistOf = (playlist: any): any => ({
+const playlistOf = (playlist: WebPlaylist | null) => ({
     __typename: 'Playlist',
     uri: String(playlist?.uri ?? (playlist?.id ? `spotify:playlist:${playlist.id}` : '')),
     name: String(playlist?.name ?? ''),
     description: String(playlist?.description ?? ''),
     images: { items: [{ sources: sources(playlist?.images) }] },
-    ownerV2: { data: { name: String(playlist?.owner?.display_name ?? '') } },
-    content: { totalCount: Number(playlist?.tracks?.total ?? 0) || 0 },
+    ownerV2: { data: { name: playlist?.owner?.display_name ?? playlist?.owner?.id ?? '' } },
+    content: { totalCount: playlist?.items?.total ?? playlist?.tracks?.total },
 });
 
 // ─── 参数读取 ────────────────────────────────────────────────────────────────────
@@ -196,7 +230,9 @@ const offsetOf = (value: unknown): number => {
 };
 
 export const signOutSpotifyInPage = (): void => {
+    sessionRevision += 1;
     session = null;
+    pendingMe = null;
 };
 
 /*
@@ -286,6 +322,7 @@ const readSignedInUser = async (): Promise<ProviderUser | null> => {
         noteLoginStatusCheck(diagnosticLine`no session is held: the sign-in left none`);
         return null;
     }
+    const revision = sessionRevision;
     let me: any;
     try {
         me = await readMe();
@@ -295,6 +332,7 @@ const readSignedInUser = async (): Promise<ProviderUser | null> => {
         if (error instanceof OnlineProviderError && error.code === 'auth-required') return null;
         throw error;
     }
+    if (sessionRevision !== revision) return null;
     const nickname = String(me?.display_name ?? me?.id ?? '');
     if (!nickname) {
         noteLoginStatusCheck(diagnosticLine`GET /me named nobody: no display name and no id`);
@@ -336,7 +374,15 @@ export const runSpotifyInPage = async (operation: string, params: Record<string,
      * spotifyLoginFailure 靠它挑出该显示哪一句（'cannot-listen' / 'access-denied' / …）。
      */
     if (operation === 'login_start') {
-        const result = await requestSpotifyNativeSignIn();
+        const clientId = typeof params.clientId === 'string' ? params.clientId.trim() : '';
+        if (!/^[0-9a-f]{32}$/i.test(clientId)) {
+            throw new OnlineProviderError('invalid-response', 'Spotify requires a valid Client ID', 'spotify');
+        }
+        const revision = ++sessionRevision;
+        pendingMe = null;
+        const signal = params.signal instanceof AbortSignal ? params.signal : undefined;
+        const result = await requestSpotifyNativeSignIn(clientId, signal);
+        if (signal?.aborted || sessionRevision !== revision) throw new OnlineProviderError('auth-required', 'Spotify sign-in changed', 'spotify');
         if (!result.ok) {
             throw new OnlineProviderError(
                 result.error.code === 'unavailable' ? 'unavailable' : 'auth-required',
@@ -346,7 +392,8 @@ export const runSpotifyInPage = async (operation: string, params: Record<string,
             );
         }
         const { accessToken, refreshToken, expiresInMs } = result.session;
-        session = { accessToken, refreshToken, expiresAtMs: Date.now() + expiresInMs };
+        session = { clientId, accessToken, refreshToken, expiresAtMs: Date.now() + expiresInMs };
+        pendingMe = null;
         return { key: `native-${Date.now()}`, expiresInMs: LOGIN_TTL_MS };
     }
     if (operation === 'login_check') return { state: session ? 'confirmed' : 'expired' };
@@ -386,7 +433,7 @@ export const runSpotifyInPage = async (operation: string, params: Record<string,
         case 'searchTracks': {
             const term = String(variables.searchTerm ?? variables.query ?? '');
             const page = await call(
-                `/search?q=${encodeURIComponent(term)}&type=track&limit=${clampRows(variables.limit)}&offset=${offsetOf(variables.offset)}`,
+                `/search?q=${encodeURIComponent(term)}&type=track&limit=${Math.min(10, clampRows(variables.limit))}&offset=${offsetOf(variables.offset)}`,
                 token,
             );
             return {
@@ -427,32 +474,31 @@ export const runSpotifyInPage = async (operation: string, params: Record<string,
         case 'fetchPlaylist': {
             const playlistId = idOf(variables.uri ?? variables.id);
             const [list, page] = await Promise.all([
-                call(`/playlists/${playlistId}`, token),
-                call(`/playlists/${playlistId}/tracks?limit=${clampRows(variables.limit)}&offset=${offsetOf(variables.offset)}`, token),
+                requestSpotifyJson<WebPlaylist>(`/playlists/${playlistId}`, token),
+                requestSpotifyJson<WebPlaylistPage>(`/playlists/${playlistId}/items?limit=${clampRows(variables.limit)}&offset=${offsetOf(variables.offset)}`, token),
             ]);
             return {
                 playlistV2: {
                     ...playlistOf(list),
                     content: {
-                        totalCount: Number(page?.total ?? list?.tracks?.total ?? 0) || 0,
-                        items: ((page?.items ?? []) as any[]).map(row => ({ itemV2: { data: trackOf(row?.track) } })),
+                        totalCount: page?.total ?? list?.items?.total ?? list?.tracks?.total ?? 0,
+                        items: (page?.items ?? []).map(row => ({ itemV2: { data: trackOf(row.item ?? row.track) as unknown } })),
                     },
                 },
             };
         }
         case 'queryArtistOverview': {
             const artistId = idOf(variables.uri ?? variables.id);
-            const [artist, top, albums] = await Promise.all([
-                call(`/artists/${artistId}`, token),
-                call(`/artists/${artistId}/top-tracks?market=from_token`, token),
+            const [artist, albums] = await Promise.all([
+                requestSpotifyJson<Record<string, unknown>>(`/artists/${artistId}`, token),
                 // 公开 API 不给「专辑数 / 单曲数」这两个分开的数，只有专辑那一页的总数。
-                call(`/artists/${artistId}/albums?limit=1`, token),
+                requestSpotifyJson<WebPageCount>(`/artists/${artistId}/albums?limit=1`, token),
             ]);
             return {
                 artistUnion: {
                     ...artistOf(artist),
                     discography: {
-                        topTracks: { items: ((top?.tracks ?? []) as any[]).map(track => ({ track: trackOf(track) })) },
+                        topTracks: { items: [] },
                         albums: { totalCount: Number(albums?.total ?? 0) || 0 },
                         singles: { totalCount: 0 },
                     },
@@ -492,12 +538,12 @@ export const runSpotifyInPage = async (operation: string, params: Record<string,
                     },
                 };
             }
-            const page = await call(`/me/playlists?${rows}`, token);
+            const page = await requestSpotifyJson<WebPageCount & { items?: Array<WebPlaylist | null> }>(`/me/playlists?${rows}`, token);
             return {
                 me: {
                     libraryV3: {
                         totalCount: Number(page?.total ?? 0) || 0,
-                        items: ((page?.items ?? []) as any[]).map(list => ({ item: { data: playlistOf(list) } })),
+                        items: (page?.items ?? []).map(list => ({ item: { data: playlistOf(list) } })),
                     },
                 },
             };
@@ -509,27 +555,15 @@ export const runSpotifyInPage = async (operation: string, params: Record<string,
         case 'areEntitiesInLibrary': {
             const uris = (Array.isArray(variables.uris) ? variables.uris : String(variables.uris ?? '').split(','))
                 .map(String).filter(Boolean);
-            /*
-             * 顺序必须与问的 uris 一一对应：那边是按下标把结果配回每首歌的
-             * （spotifyLibrary.areSongsLiked）。所以不能「先查曲目再查专辑」拼起来，
-             * 得分头查完再按原顺序排回去。
-             */
-            const saved = new Map<string, boolean>();
-            const trackIds = uris.filter(uri => uri.includes(':track:')).map(uri => spotifyId(uri, 'track')).filter(Boolean);
-            const albumIds = uris.filter(uri => uri.includes(':album:')).map(uri => spotifyId(uri, 'album')).filter(Boolean);
-            const [tracks, albums] = await Promise.all([
-                trackIds.length ? call(`/me/tracks/contains?ids=${encodeURIComponent(trackIds.join(','))}`, token) : null,
-                albumIds.length ? call(`/me/albums/contains?ids=${encodeURIComponent(albumIds.join(','))}`, token) : null,
-            ]);
-            (tracks as boolean[] | null)?.forEach((value, at) => { if (trackIds[at]) saved.set(`track:${trackIds[at]}`, value === true); });
-            (albums as boolean[] | null)?.forEach((value, at) => { if (albumIds[at]) saved.set(`album:${albumIds[at]}`, value === true); });
+            // The public library endpoint returns flags in the order of the requested URIs.
+            const saved: Array<boolean | undefined> = [];
+            for (let offset = 0; offset < uris.length; offset += LIBRARY_CHECK_LIMIT) {
+                const group = uris.slice(offset, offset + LIBRARY_CHECK_LIMIT);
+                const flags = await requestSpotifyJson<boolean[]>(`/me/library/contains?uris=${encodeURIComponent(group.join(','))}`, token);
+                saved.push(...group.map((_uri, index) => flags?.[index]));
+            }
             return {
-                lookup: uris.map(uri => {
-                    const kind = uri.includes(':album:') ? 'album' : 'track';
-                    const id = kind === 'album' ? spotifyId(uri, 'album') : spotifyId(uri, 'track');
-                    const value = saved.get(`${kind}:${id}`);
-                    return { data: { saved: value === true } };
-                }),
+                lookup: saved.map(flag => ({ data: { saved: flag } })),
             };
         }
         default:

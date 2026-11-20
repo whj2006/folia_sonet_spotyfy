@@ -204,6 +204,7 @@ export const createProviderAccountController = (deps: LibraryAccountControllerDe
     let login: LoginState | null = null;
     // 登录代次：startLogin / closeLogin / 每次开始 / dispose 都前进；方式解析与本地服务重启 await 之后按它作废。
     let loginSeq = 0;
+    let pendingForm: AbortController | null = null;
     let logout: LibraryAccountLogoutState = IDLE_LOGOUT;
     let sync: LibraryAccountSyncState = IDLE_SYNC;
     let lastLoginCompletion: LibraryLoginCompletion | null = null;
@@ -479,6 +480,7 @@ export const createProviderAccountController = (deps: LibraryAccountControllerDe
         const attempt = ++loginSeq;
         batch(() => {
             // 单一在途登录：先停旧会话（keyed 取消），旧会话不会再在后台替旧平台确认。
+            pendingForm?.abort();
             session.stop();
             closeSetup();
             login = {
@@ -653,6 +655,7 @@ export const createProviderAccountController = (deps: LibraryAccountControllerDe
     };
 
     const closeLogin = (): LibraryLoginCloseResult => {
+        pendingForm?.abort();
         if (disposed || (!login && !setup)) {
             // 从账号那一幅打开、还在等平台回清单的那一次也作废。
             setupSeq += 1;
@@ -926,19 +929,21 @@ export const createProviderAccountController = (deps: LibraryAccountControllerDe
      * 读到了收起登录，不是当前平台时先问（activate-after-login），再报完成（登录窗口据它放动画/关窗）。
      * 表单登录没有会话，sessionId 用 0。
      */
-    const completeFormLogin = async (providerId: OnlineProviderId): Promise<LibraryLoginCompletion> => {
+    const completeFormLogin = async (providerId: OnlineProviderId, signal?: AbortSignal): Promise<LibraryLoginCompletion> => {
+        const wasCancelled = () => disposed || signal?.aborted === true;
         const complete = (outcome: LibraryLoginOutcome): LibraryLoginCompletion => {
             const completion = { sessionId: 0, providerId, outcome };
             batch(() => { lastLoginCompletion = completion; });
             return completion;
         };
-        if (disposed) return complete('activation-declined');
+        if (wasCancelled()) return { sessionId: 0, providerId, outcome: 'activation-declined' };
         let refreshed = false;
         try {
             refreshed = await providerAccounts.refresh(providerId, 'sign-in');
         } catch (error) {
             log('warn', 'login:refresh-error', { providerId, ...describeLoginError(error) });
         }
+        if (wasCancelled()) return { sessionId: 0, providerId, outcome: 'activation-declined' };
         if (!refreshed) return complete('refresh-failed');
         const needsActivation = providerId !== activeProviderId();
         batch(() => {
@@ -947,7 +952,7 @@ export const createProviderAccountController = (deps: LibraryAccountControllerDe
         });
         if (!needsActivation) return complete('completed');
         const result = await openSwitchRequest(providerId, 'activate-after-login');
-        if (disposed) return complete('activation-declined');
+        if (wasCancelled()) return { sessionId: 0, providerId, outcome: 'activation-declined' };
         return complete(result.status === 'switched' ? 'completed' : 'activation-declined');
     };
 
@@ -958,8 +963,15 @@ export const createProviderAccountController = (deps: LibraryAccountControllerDe
      */
     const submitFormLogin = async (providerId: OnlineProviderId, values: Record<string, string>): Promise<LibraryLoginCompletion> => {
         if (disposed) return { sessionId: 0, providerId, outcome: 'activation-declined' };
-        await providerAccounts.submitLoginForm(providerId, values);
-        return completeFormLogin(providerId);
+        pendingForm?.abort();
+        const request = new AbortController();
+        pendingForm = request;
+        try {
+            await providerAccounts.submitLoginForm(providerId, values, request.signal);
+            return await completeFormLogin(providerId, request.signal);
+        } finally {
+            if (pendingForm === request) pendingForm = null;
+        }
     };
 
     // ─── 选平台与登出 ───────────────────────────────────────────────────
@@ -1032,6 +1044,7 @@ export const createProviderAccountController = (deps: LibraryAccountControllerDe
     // ─── 寿命 ───────────────────────────────────────────────────────────
 
     const dispose = (): void => {
+        pendingForm?.abort();
         if (disposed) return;
         loginSeq += 1;
         session.dispose();

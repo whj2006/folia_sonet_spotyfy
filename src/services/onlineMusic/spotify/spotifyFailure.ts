@@ -20,7 +20,10 @@ const NAMED: Record<string, OnlineFailureDetail> = {
 // one that setting it up mends (the program, its key, its pairing, a start that fails) is a source
 // that is not set up, and the failure offers the setup checklist; the program gone or refusing a
 // track may pass when tried again.
-const SOLOIST_REASONS: Record<string, OnlineFailureDetail> = {
+const PLAYBACK_REASONS: Record<string, OnlineFailureDetail> = {
+    'connect-no-device': { case: 'not-configured' },
+    'connect-forbidden': { case: 'refused', likelyCause: 'subscription' },
+    'connect-start-unconfirmed': { case: 'unreachable' },
     'soloist-program': { case: 'not-configured' },
     'soloist-key': { case: 'not-configured' },
     'soloist-expired': { case: 'not-configured' },
@@ -32,6 +35,6 @@ const SOLOIST_REASONS: Record<string, OnlineFailureDetail> = {
 
 export const describeSpotifyFailure = (_operation: OnlineFailureOperation, error: unknown): OnlineFailureDetail | null => {
     if (!(error instanceof OnlineProviderError) || error.providerId !== 'spotify') return null;
-    if (typeof error.cause === 'string' && Object.hasOwn(SOLOIST_REASONS, error.cause)) return SOLOIST_REASONS[error.cause];
+    if (typeof error.cause === 'string' && Object.hasOwn(PLAYBACK_REASONS, error.cause)) return PLAYBACK_REASONS[error.cause];
     return Object.hasOwn(NAMED, error.message) ? NAMED[error.message] : null;
 };

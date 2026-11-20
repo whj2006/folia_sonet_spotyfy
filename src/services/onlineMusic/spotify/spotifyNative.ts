@@ -9,8 +9,7 @@ import { isCapacitorAndroid } from '../../../platform/runtime';
 //
 //  · **收 OAuth 回调** —— 桌面端是在 Node 里起 `http://127.0.0.1:5588` 等 Spotify 把浏览器
 //    送回来（见 electron/spotify/signIn.cjs）。安卓 WebView 起不了服务器，所以由 Java 起。
-//    **端口保持 5588**：那个 client_id 量过的就是 5588，换端口 Spotify 未必认，而这个
-//    client_id 不是我们的、白名单改不了。
+//    用户在自己的 Spotify 应用登记 `http://127.0.0.1:5588/login`。
 //  · **换 token** —— `accounts.spotify.com/api/token` 从 WebView 里调会撞 CORS。
 //
 // 拿到 access token 之后，取数据（搜索 / 歌单 / 专辑）走公开 Web API，在主 WebView 里
@@ -32,9 +31,10 @@ export type SpotifySignInResult =
 
 interface FoliaSpotifyPlugin {
     /** 开浏览器去 Spotify 同意页，回调落到本进程的 5588，换完 token 返回。 */
-    signIn(): Promise<SpotifySignInResult>;
+    signIn(options: { clientId: string }): Promise<SpotifySignInResult>;
+    cancelSignIn(): Promise<void>;
     /** 用 refresh token 换一对新的。 */
-    refresh(options: { refreshToken: string }): Promise<SpotifySignInResult>;
+    refresh(options: { clientId: string; refreshToken: string }): Promise<SpotifySignInResult>;
     status(): Promise<{ ready: boolean; reason?: string }>;
 }
 
@@ -53,26 +53,31 @@ export const isSpotifyNativeAvailable = (): boolean => (
 );
 
 /** 走完一次 OAuth（授权码 + PKCE，没有 client secret）。取消 / 超时都是 ok:false。 */
-export const requestSpotifyNativeSignIn = async (): Promise<SpotifySignInResult> => {
+export const requestSpotifyNativeSignIn = async (clientId: string, signal?: AbortSignal): Promise<SpotifySignInResult> => {
     if (!isSpotifyNativeAvailable()) {
         return { ok: false, error: { code: 'unavailable', message: 'Spotify sign-in is not available here' } };
     }
+    const cancel = () => { void FoliaSpotify.cancelSignIn().catch(() => undefined); };
+    if (signal?.aborted) return { ok: false, error: { code: 'cancelled', message: 'Spotify sign-in was cancelled' } };
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
-        const result = await FoliaSpotify.signIn();
+        const result = await FoliaSpotify.signIn({ clientId });
         if (result && typeof result === 'object' && 'ok' in result) return result;
         return { ok: false, error: { code: 'invalid-response', message: 'Spotify sign-in returned a malformed result' } };
     } catch (error) {
         return { ok: false, error: { code: 'unavailable', message: error instanceof Error ? error.message : String(error) } };
+    } finally {
+        signal?.removeEventListener('abort', cancel);
     }
 };
 
 /** 用 refresh token 换一对新的 token。 */
-export const refreshSpotifyNativeSession = async (refreshToken: string): Promise<SpotifySignInResult> => {
+export const refreshSpotifyNativeSession = async (clientId: string, refreshToken: string): Promise<SpotifySignInResult> => {
     if (!isSpotifyNativeAvailable()) {
         return { ok: false, error: { code: 'unavailable', message: 'Spotify sign-in is not available here' } };
     }
     try {
-        const result = await FoliaSpotify.refresh({ refreshToken });
+        const result = await FoliaSpotify.refresh({ clientId, refreshToken });
         if (result && typeof result === 'object' && 'ok' in result) return result;
         return { ok: false, error: { code: 'invalid-response', message: 'Spotify refresh returned a malformed result' } };
     } catch (error) {

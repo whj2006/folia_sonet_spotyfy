@@ -773,10 +773,10 @@ export const omni = {
     },
 
     // 提交表单式登录：字段值交给 provider 自己完成登录。
-    async submitLoginForm(providerId: OmniProviderId, values: Record<string, string>): Promise<unknown> {
+    async submitLoginForm(providerId: OmniProviderId, values: Record<string, string>, signal?: AbortSignal): Promise<unknown> {
         const auth = requireOnlineMusicProvider(providerId).auth;
         if (!auth?.submitLoginForm) return unsupported(providerId, 'form-login');
-        return runLoginStep(auth, 'form', () => auth.submitLoginForm!(values));
+        return runLoginStep(auth, 'form', () => auth.submitLoginForm!(values, signal));
     },
 
     // 扫码的 provider 回二维码图片；在浏览器里确认的登录没有图片，回空串。

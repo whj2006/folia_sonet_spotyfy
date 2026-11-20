@@ -30,6 +30,8 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * Spotify 登录的原生桥（FoliaSpotify）。
@@ -38,8 +40,7 @@ import okhttp3.Response
  *
  *  · **收 OAuth 回调** —— 桌面端是在 Node 里起 `http://127.0.0.1:5588` 等着 Spotify 把浏览器
  *    送回来（见 electron/spotify/signIn.cjs）。安卓 WebView 起不了服务器，所以由 Java 起。
- *    **端口保持 5588**：那个 client_id 量过的就是 5588，换端口 Spotify 未必认，而这个
- *    client_id 不是我们的、白名单改不了。
+ *    用户在自己的 Spotify 应用中登记 `http://127.0.0.1:5588/login`。
  *  · **换 token** —— `accounts.spotify.com/api/token` 从 WebView 里调会撞 CORS。
  *
  * 拿到 access token 之后，取数据（搜索 / 歌单 / 专辑）走公开 Web API，在主 WebView 里
@@ -49,7 +50,7 @@ import okhttp3.Response
  * 同意页 → 浏览器带着 code 回到 5588 → 用 code_verifier 换 token。
  *
  * ⚠️ 桥线程不许被占住：登录要等用户在浏览器里走完，最坏十分钟。所以方法一律异步
- * （`setKeepAlive` + 后台线程收连接 + OkHttp 的 enqueue），等的那段时间里桥是空的 ——
+ * （后台线程收连接 + OkHttp 的 enqueue），每个请求只交回一个结果 ——
  * 否则其它平台的登录与二维码会集体超时（见 FoliaNativePlugin 那条教训）。
  */
 @CapacitorPlugin(name = "FoliaSpotify")
@@ -57,8 +58,7 @@ class FoliaSpotifyPlugin : Plugin() {
     companion object {
         private const val TAG = "FoliaSpotify"
 
-        /** 与桌面端同一个 client：开源播放器共用的那个桌面客户端身份（见 electron/spotify/signIn.cjs）。 */
-        private const val CLIENT_ID = "65b708073fc0480ea92a077233ca87bd"
+        private val CLIENT_ID_PATTERN = Regex("[0-9a-fA-F]{32}")
         private const val PORT = 5588
         private const val REDIRECT_URI = "http://127.0.0.1:" + PORT + "/login"
         private const val AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
@@ -67,27 +67,15 @@ class FoliaSpotifyPlugin : Plugin() {
         private const val ATTEMPT_MS = 10 * 60 * 1000
         /** 换 token 这个请求本身的上限；没有上限就可能永远等下去。 */
         private const val REQUEST_LIMIT_MS = 30 * 1000
-        /** 桌面端照 librespot 的那份清单要的权限，一个字不改：少要一个，取数就会 403。 */
+        /** 读取个人曲库和控制 Spotify Connect 设备所需的公开权限。 */
         private const val SCOPES =
-            "app-remote-control playlist-modify playlist-modify-private playlist-modify-public playlist-read " +
-                "playlist-read-collaborative playlist-read-private streaming ugc-image-upload user-follow-modify " +
-                "user-follow-read user-library-modify user-library-read user-modify user-modify-playback-state " +
-                "user-modify-private user-personalized user-read-birthdate user-read-currently-playing user-read-email " +
-                "user-read-play-history user-read-playback-position user-read-playback-state user-read-private " +
-                "user-read-recently-played user-top-read"
+            "playlist-read-private playlist-read-collaborative user-library-read user-read-private " +
+                "user-read-playback-state user-modify-playback-state"
 
         /** 浏览器最后停在的那一页。它是这个应用唯一显示在窗口之外的文字。 */
         private const val PAGE_DONE = "已登录 Spotify，可以回到 Folia 了。"
         private const val PAGE_REFUSED = "未授权。请回到 Folia 重试。"
         private const val PAGE_FAILED = "登录未完成。请回到 Folia 重试。"
-
-        /** 从 token 那份 JSON 里取一个字符串字段。不引第三方 JSON：就三个字段，正则足够。 */
-        private fun field(body: String, name: String): String? {
-            val matcher = java.util.regex.Pattern
-                .compile("\"" + name + "\"\\s*:\\s*\"([^\"]*)\"")
-                .matcher(body)
-            return if (matcher.find()) matcher.group(1) else null
-        }
 
         private fun failure(code: String, message: String): JSObject {
             val error = JSObject()
@@ -112,8 +100,8 @@ class FoliaSpotifyPlugin : Plugin() {
                 val split = pair.indexOf('=')
                 if (split <= 0) continue
                 map.put(
-                    URLDecoder.decode(pair.substring(0, split), StandardCharsets.UTF_8),
-                    URLDecoder.decode(pair.substring(split + 1), StandardCharsets.UTF_8))
+                    URLDecoder.decode(pair.substring(0, split), StandardCharsets.UTF_8.name()),
+                    URLDecoder.decode(pair.substring(split + 1), StandardCharsets.UTF_8.name()))
             }
             return map
         }
@@ -154,7 +142,8 @@ class FoliaSpotifyPlugin : Plugin() {
         .build()
 
     /** 一次只能有一次登录在等：回调地址只有一个。 */
-    private var listening: ServerSocket? = null
+    private data class LoginListener(val server: ServerSocket, val cancel: () -> Unit)
+    @Volatile private var listening: LoginListener? = null
 
     @PluginMethod
     fun status(call: PluginCall) {
@@ -172,6 +161,11 @@ class FoliaSpotifyPlugin : Plugin() {
      */
     @PluginMethod
     fun signIn(call: PluginCall) {
+        val clientId = call.getString("clientId")?.trim()
+        if (clientId == null || !CLIENT_ID_PATTERN.matches(clientId)) {
+            call.resolve(failure("invalid-client", "Spotify requires the Client ID of your developer app"))
+            return
+        }
         stopListening()
 
         val verifier = base64url(randomBytes(64))
@@ -200,20 +194,22 @@ class FoliaSpotifyPlugin : Plugin() {
         } catch (ignored: Exception) {
             // 设不上超时就等下去：下面的 cancel / destroy 仍然收得回来。
         }
-        listening = server
-
         val page = AUTHORIZE_URL + "?" + queryOf(arrayOf(
             arrayOf("response_type", "code"),
-            arrayOf("client_id", CLIENT_ID),
+            arrayOf("client_id", clientId),
             arrayOf("redirect_uri", REDIRECT_URI),
             arrayOf("scope", SCOPES),
             arrayOf("code_challenge_method", "S256"),
             arrayOf("code_challenge", challenge),
             arrayOf("state", state)))
 
-        call.setKeepAlive(true)
         val settled = AtomicBoolean(false)
         val kept = call
+        listening = LoginListener(server) {
+            if (settled.compareAndSet(false, true)) {
+                kept.resolve(failure("cancelled", "Spotify sign-in was cancelled"))
+            }
+        }
 
         /*
          * 这颗线程**故意**不进 BackgroundWork。
@@ -240,7 +236,8 @@ class FoliaSpotifyPlugin : Plugin() {
                         return@Thread
                     }
                     try {
-                        handle(socket, state, verifier, kept, settled)
+                        socket.soTimeout = 3000
+                        handle(socket, state, verifier, clientId, kept, settled)
                     } catch (ignored: IOException) {
                         // 浏览器那边断了（用户切走了、连被重置）：继续等下一次。
                     } finally {
@@ -266,6 +263,7 @@ class FoliaSpotifyPlugin : Plugin() {
                 // 'browser-unfinished'：桌面端对「浏览器那边没走完」用的那个词，caseNotes 有它。
                 kept.resolve(failure("browser-unfinished", "No browser could be opened for the Spotify sign-in"))
             }
+            closeServer(server)
             return
         } catch (error: SecurityException) {
             Log.w(TAG, "no browser to open Spotify's page", error)
@@ -273,24 +271,31 @@ class FoliaSpotifyPlugin : Plugin() {
                 // 'browser-unfinished'：桌面端对「浏览器那边没走完」用的那个词，caseNotes 有它。
                 kept.resolve(failure("browser-unfinished", "No browser could be opened for the Spotify sign-in"))
             }
+            closeServer(server)
             return
         }
         Log.i(TAG, "sign-in is waiting on 127.0.0.1:" + PORT)
     }
 
+    @PluginMethod
+    fun cancelSignIn(call: PluginCall) {
+        stopListening()
+        call.resolve()
+    }
+
     /** 用 refresh token 换一对新的。 */
     @PluginMethod
     fun refresh(call: PluginCall) {
+        val clientId = call.getString("clientId")?.trim()
         val refreshToken = call.getString("refreshToken")
-        if (refreshToken == null || refreshToken.isEmpty()) {
+        if (clientId == null || !CLIENT_ID_PATTERN.matches(clientId) || refreshToken.isNullOrEmpty()) {
             call.resolve(failure("auth-required", "Spotify refresh needs the token it gave before"))
             return
         }
         val fields = FormBody.Builder()
-            .add("client_id", CLIENT_ID)
+            .add("client_id", clientId)
             .add("grant_type", "refresh_token")
             .add("refresh_token", refreshToken)
-        call.setKeepAlive(true)
         requestTokens(fields, refreshToken, call)
     }
 
@@ -301,7 +306,7 @@ class FoliaSpotifyPlugin : Plugin() {
      * 「陌生人」答 404，绝不因为解析失败把这次登录判死。
      */
     @Throws(IOException::class)
-    private fun handle(socket: Socket, state: String, verifier: String, call: PluginCall, settled: AtomicBoolean) {
+    private fun handle(socket: Socket, state: String, verifier: String, clientId: String, call: PluginCall, settled: AtomicBoolean) {
         val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
         val requestLine = reader.readLine()
         // 请求头读到空行为止：不读完，浏览器会认为这一次响应不完整。
@@ -320,7 +325,12 @@ class FoliaSpotifyPlugin : Plugin() {
             write(socket, 404, "")
             return
         }
-        val query = query(if (split < 0) "" else path.substring(split + 1))
+        val query = try {
+            query(if (split < 0) "" else path.substring(split + 1))
+        } catch (_: IllegalArgumentException) {
+            write(socket, 404, "")
+            return
+        }
 
         // state 对不上：多半是上一次登录留在某个标签页里的回答，跟当前这次无关。
         if (state != query["state"]) {
@@ -339,14 +349,14 @@ class FoliaSpotifyPlugin : Plugin() {
                 else if ("temporarily_unavailable" == said) "asked-to-wait"
                 else if (said != null) "refused" else "sign-in-failed"
             Log.w(TAG, "sign-in was not completed: " + reason)
-            write(socket, 200, pageOf(if ("access-denied" == reason) PAGE_REFUSED else PAGE_FAILED))
+            writeCallbackPage(socket, if ("access-denied" == reason) PAGE_REFUSED else PAGE_FAILED)
             // 到这里 settled 已经由上面那次 CAS 拿下，直接结掉即可。
             call.resolve(failure(reason, "The Spotify sign-in was not completed"))
             return
         }
-        write(socket, 200, pageOf(PAGE_DONE))
+        writeCallbackPage(socket, PAGE_DONE)
         requestTokens(FormBody.Builder()
-            .add("client_id", CLIENT_ID)
+            .add("client_id", clientId)
             .add("grant_type", "authorization_code")
             .add("code", code)
             .add("redirect_uri", REDIRECT_URI)
@@ -376,40 +386,41 @@ class FoliaSpotifyPlugin : Plugin() {
                 } finally {
                     response.close()
                 }
-                val accessToken = field(body, "access_token")
+                val json = try { JSONObject(body) } catch (_: JSONException) { null }
+                val accessToken = json?.optString("access_token")?.takeIf { it.isNotBlank() }
                 // 刷新时 Spotify 可以不给新的 refresh token（它仍然有效），那时留着旧的。
-                var refreshToken = field(body, "refresh_token")
-                if (refreshToken == null || refreshToken.isEmpty()) refreshToken = keptRefreshToken
-                val error = field(body, "error")
+                val refreshToken = json?.optString("refresh_token")?.takeIf { it.isNotBlank() } ?: keptRefreshToken
+                val error = json?.optString("error")
                 if (!response.isSuccessful || accessToken == null || refreshToken == null) {
                     // 授权本身被收回，或者过了 Spotify 给那半年：只能重新登录。
                     if ("invalid_grant" == error) {
                         call.resolve(failure("auth-required", "Spotify no longer accepts the sign-in"))
                         return
                     }
-                    Log.w(TAG, "no token: HTTP " + response.code + " " + error)
+                    Log.w(TAG, "no token: HTTP " + response.code)
                     call.resolve(failure("invalid-response", "Spotify did not issue a token"))
                     return
                 }
-                var seconds = 3600L
-                try {
-                    seconds = java.lang.Long.parseLong(field(body, "expires_in"))
-                } catch (ignored: NumberFormatException) {
-                    // 没给就按一小时算。
-                } catch (ignored: NullPointerException) {
-                    // 没给就按一小时算。
-                }
+                val seconds = json?.optLong("expires_in", 3600L) ?: 3600L
                 val session = JSObject()
                 session.put("accessToken", accessToken)
                 session.put("refreshToken", refreshToken)
-                // 提前一分钟到期：宁可早续，也不要在取数的中途撞上过期。
-                session.put("expiresInMs", Math.max(60L, seconds) * 1000)
+                session.put("expiresInMs", seconds.coerceIn(1L, 86400L) * 1000)
                 val result = JSObject()
                 result.put("ok", true)
                 result.put("session", session)
                 call.resolve(result)
             }
         })
+    }
+
+    /** The browser may close as soon as the callback arrives; authorization can still finish. */
+    private fun writeCallbackPage(socket: Socket, text: String) {
+        try {
+            write(socket, 200, pageOf(text))
+        } catch (_: IOException) {
+            // The callback has already been received and validated.
+        }
     }
 
     private fun write(socket: Socket, status: Int, html: String) {
@@ -441,9 +452,9 @@ class FoliaSpotifyPlugin : Plugin() {
      * 新开的端口了，一句 `listening.close()` 会把新的一次登录一起关掉（表现为第二次登录
      * 永远收不到回调）。所以这里只在字段仍指向自己时才把它清掉。
      */
-    private fun closeServer(server: ServerSocket?) {
+    @Synchronized private fun closeServer(server: ServerSocket?) {
         if (server == null) return
-        if (listening === server) listening = null
+        if (listening?.server === server) listening = null
         try {
             server.close()
         } catch (ignored: IOException) {
@@ -451,8 +462,10 @@ class FoliaSpotifyPlugin : Plugin() {
         }
     }
 
-    private fun stopListening() {
-        closeServer(listening)
+    @Synchronized private fun stopListening() {
+        val current = listening ?: return
+        closeServer(current.server)
+        current.cancel()
     }
 
     /**

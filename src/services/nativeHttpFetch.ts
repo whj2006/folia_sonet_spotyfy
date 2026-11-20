@@ -165,12 +165,12 @@ export const createNativeFetch = (
             throw error;
         }
 
+        const responseInit = { status: result.status, headers: buildHeaders(result.headers) };
+        // Fetch requires a null body for these statuses, even when the bridge returns an empty byte array.
+        if ([204, 205, 304].includes(result.status)) return new Response(null, responseInit);
         // 文本响应原生给 bodyText（#262），二进位才是 base64；两种都在这个 helper 里收口。
         const bytes = nativePayloadBytes(result);
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        return new Response(buffer, {
-            status: result.status,
-            headers: buildHeaders(result.headers),
-        });
+        return new Response(buffer, responseInit);
     }) as typeof fetch;
 };

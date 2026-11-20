@@ -111,6 +111,13 @@ describe('createNativeFetch 的上限与读取', () => {
         expect(await response.text()).toBe('{"hello":"世界"}');
     });
 
+    it('returns a bodyless response for a successful command with no content', async () => {
+        calls.response = { status: 204, bodyText: '' };
+        const response = await createNativeFetch(1000)('https://example.com/api', { method: 'PUT' });
+        expect(response.status).toBe(204);
+        expect(response.body).toBeNull();
+    });
+
     it('二进位响应按 bodyBase64 还原成 Response', async () => {
         const bytes = [0x89, 0x50, 0x4e, 0x47];
         calls.response = { status: 200, bodyBase64: base64Of(bytes) };

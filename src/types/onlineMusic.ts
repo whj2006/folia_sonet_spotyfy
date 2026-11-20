@@ -920,8 +920,8 @@ export interface OnlineAuthProvider {
     startLogin?(methodId?: string): Promise<string>;
     // —— 表单式登录（账号密码类平台）——
     // 声明后登录窗口按此渲染表单（替代扫码/浏览器确认流程）；提交后 provider 完成登录。
-    getLoginForm?(): ProviderLoginForm;
-    submitLoginForm?(values: Record<string, string>): Promise<unknown>;
+    getLoginForm?(): ProviderLoginForm | null;
+    submitLoginForm?(values: Record<string, string>, signal?: AbortSignal): Promise<unknown>;
     // 登录的某一步抛了错时，provider 把自己的错误翻成共用的事实，或者直接点名是哪一种情况；没有可说的
     // 就回 null，由共用的规则去分（services/onlineMusic/login/loginFailureCase.ts）。在失败之后才被问到，自己不抛错。
     describeLoginFailure?(step: LoginStep, error: unknown): LoginFailureDetail | null;

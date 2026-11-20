@@ -88,6 +88,14 @@ Folia 是一个以全屏沉浸式歌词播放为核心的在线音乐播放器�
 
 > 注意：`electron/qishui/qishui-auth-v6/` 下的 `bdms.node` 与 `metasecml.dll` 来自汽水音乐官方客户端的 Web 安全组件，仅用于生成请求签名；它们随 folia-qishui 仓库以 AGPL-3.0 分发，版权归字节跳动与汽水音乐所有。
 
+## Android 上的 Spotify
+
+1. 在 [Spotify 开发者后台](https://developer.spotify.com/dashboard) 创建应用，选择 Web API，登记回调地址 `http://127.0.0.1:5588/login`。开发模式下，授权账号需在该应用允许的用户范围内。
+2. 在 Folia 选择 Spotify，填写该应用的 Client ID，在浏览器完成授权。授权会话在本次应用运行期间自动续期。
+3. 用同一个 Premium 账号在 Spotify 官方应用或另一台 Spotify Connect 设备上先播放一首歌。回到 Folia 点歌，播放、暂停、拖动进度条由 Folia 控制，声音从选定的 Spotify 设备输出。
+
+Folia 会按歌名、歌手、专辑和时长在 LRCLIB 匹配同步歌词。开发模式应用可读取账号拥有或协作的歌单曲目，具体可读范围由 Spotify 决定。
+
 ## 范围与限制
 
 - Android 容器基于 Capacitor。不承诺本地音乐扫描、Android Auto 或应用商店发布支持。

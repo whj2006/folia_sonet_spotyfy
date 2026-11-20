@@ -21,6 +21,9 @@ import { describeSpotifyLoginFailure, spotifyLoginFailure } from './spotifyLogin
 import { describeSpotifyFailure } from './spotifyFailure';
 import { readSpotifyPlaybackMode, spotifyPlaybackMode, spotifyPlaysThroughSoloist, spotifySoloistOffered, spotifySoloistPlayback } from './spotifySoloistPlayback';
 import { checkSpotifyAfterLogin, getSpotifySetup, runSpotifySetupAction } from './spotifySetup';
+import { isSpotifyNativeAvailable } from './spotifyNative';
+import { resetSpotifyConnectPlayback, spotifyConnectPlayback } from './spotifyConnectPlayback';
+import { getSpotifyAndroidLyrics } from './spotifyAndroidLyrics';
 
 // src/services/onlineMusic/spotify/spotifyProvider.ts
 // Spotify adapter. Sign-in happens in the browser where the person is already signed in to
@@ -94,9 +97,13 @@ export const spotifyProvider: OnlineMusicProvider = {
         search: true, playback: true, lyrics: true, wordByWordLyrics: false, auth: true,
         userLibrary: true, playlists: true, albums: true, artists: true, userAlbums: true,
         // `playlistSubscription` is albums and other people's playlists (`mutations.canSubscribe`).
-        recommendations: true, explore: true, mutations: true, likes: true, playlistTrackMutations: true,
-        playlistSubscription: true,
-        get externalPlayback() { return spotifyPlaysThroughSoloist(); },
+        get recommendations() { return !isSpotifyNativeAvailable(); },
+        get explore() { return !isSpotifyNativeAvailable(); },
+        get mutations() { return !isSpotifyNativeAvailable(); },
+        get likes() { return !isSpotifyNativeAvailable(); },
+        get playlistTrackMutations() { return !isSpotifyNativeAvailable(); },
+        get playlistSubscription() { return !isSpotifyNativeAvailable(); },
+        get externalPlayback() { return isSpotifyNativeAvailable() || spotifyPlaysThroughSoloist(); },
     },
     normalizeSong: normalizeSpotifySong, normalizeUser: normalizeSpotifyUser, normalizeCollection: normalizeSpotifyCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
@@ -152,7 +159,7 @@ export const spotifyProvider: OnlineMusicProvider = {
         },
         // Spotify's files are Ogg Vorbis at 160 and at 320 kbit/s and nothing above (`BITRATES` on
         // the desktop side): two levels, and a preference above `high` is asked for as `high`.
-        audioQualityLevels: ['standard', 'high'],
+        get audioQualityLevels() { return isSpotifyNativeAvailable() ? [] : ['standard', 'high'] as const; },
         // Spotify's own audio, for paying accounts only (Spotify's rule for every player that is not
         // its own): a free account is answered `subscription-required`. The URL is the desktop app's own.
         async getAudioSource(song, quality) {
@@ -172,6 +179,7 @@ export const spotifyProvider: OnlineMusicProvider = {
         // them, answer "none" instead of an error, so that the cross-source lookup still runs for the song.
         async getLyrics(song) {
             const id = requireSpotifySong(song);
+            if (isSpotifyNativeAvailable()) return await getSpotifyAndroidLyrics(song);
             const data = await requestSpotify<SpotifyWireLyrics | null>('lyrics', { id }).catch(() => null);
             const mainText = data?.timed ? data.lines.map(line => `${formatLrcTimestamp(line.startMs)}${line.words.replace(/\s*\n\s*/g, ' ')}`).join('\n') : '';
             const lyrics = mainText ? parseLyricsByFormat('lrc', mainText) : null;
@@ -181,6 +189,18 @@ export const spotifyProvider: OnlineMusicProvider = {
         },
     },
     auth: {
+        getLoginForm: () => isSpotifyNativeAvailable() ? {
+            fields: [{ key: 'clientId', type: 'text', labelKey: 'home.loginSpotifyAndroidClient', required: true }],
+            submitLabelKey: 'home.loginSpotifyAndroidSubmit',
+            noteKey: 'home.loginSpotifyAndroidNote',
+            errorKeys: { 'invalid-response': 'home.loginSpotifyAndroidInvalidClient', 'auth-required': 'home.loginSpotifyAndroidDenied' },
+        } : null,
+        async submitLoginForm(values, signal) {
+            if (!isSpotifyNativeAvailable()) return;
+            await requestSpotify('login_start', { clientId: values.clientId, signal });
+            clearSpotifyCatalogCache();
+            resetSpotifyConnectPlayback();
+        },
         getLoginTexts: () => ({
             title: 'home.loginTitleSpotify',
             note: 'home.loginNoteSpotify',
@@ -198,6 +218,7 @@ export const spotifyProvider: OnlineMusicProvider = {
             activeLogin = null;
             clearSpotifyCatalogCache();
             resetSpotifyRecommendations();
+            resetSpotifyConnectPlayback();
             await requestSpotify('logout');
         },
         // Two ways only where Soloist is offered (the desktop side says so); else the one sign-in.
@@ -239,10 +260,12 @@ export const spotifyProvider: OnlineMusicProvider = {
         getLoginTtlMs: () => (activeLogin?.expiresInMs || DEFAULT_LOGIN_TTL_MS) + LOGIN_SETTLE_MS,
         // After a sign-in: the way picked was kept with it; whether it can play is checked here.
         checkAfterLogin: checkSpotifyAfterLogin,
-        getSetup: getSpotifySetup,
+        getSetup: () => isSpotifyNativeAvailable() ? Promise.resolve({
+            titleKey: 'home.loginTitleSpotify', noteKey: 'home.loginSpotifyAndroidNote', steps: [], complete: true,
+        }) : getSpotifySetup(),
         runSetupAction: runSpotifySetupAction,
     },
-    externalPlayback: spotifySoloistPlayback,
+    get externalPlayback() { return isSpotifyNativeAvailable() ? spotifyConnectPlayback : spotifySoloistPlayback; },
     catalog: spotifyCatalog,
     library: spotifyLibrary,
     mutations: spotifyMutations,
