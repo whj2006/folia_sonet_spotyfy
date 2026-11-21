@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SongResult } from '@/types';
 import type { ProviderExternalPlaybackStatus } from '@/types/onlineMusic';
 import { matchExternalQueueContinuation } from '@/services/onlineMusic/externalQueue';
 import { installBeforePlayHook } from '@/services/hostExtensionHooks';
+import { useExternalPlaybackBridge } from '@/components/app/playback/bridges/useExternalPlaybackBridge';
 
 // test/unit/appleMusic/externalPlayback.test.ts
 // The route that follows a player outside the app: it starts the song there, follows the player's
@@ -27,6 +32,10 @@ const omniMock = vi.hoisted(() => ({
 }));
 
 vi.mock('@/services/onlineMusic/omni', () => ({ omni: omniMock }));
+vi.mock('react-i18next', async importOriginal => ({
+    ...await importOriginal<object>(),
+    useTranslation: () => ({ t: (key: string) => key }),
+}));
 
 const engine = await import('@/services/onlineMusic/externalPlayback');
 const { getObservedMedia } = await import('@/services/hifi/hifiMediaShim');
@@ -73,6 +82,11 @@ describe('external playback route', () => {
         engine.stopExternalPlayback('test end');
         usePlaybackStore.setState({ playbackRoute: 'web', audioSrc: null, playerState: PlayerState.IDLE });
         vi.useRealTimers();
+    });
+
+    it('mounts the external queue listener in the main app playback wiring', () => {
+        const wiring = readFileSync(resolve(__dirname, '../../../src/components/app/appWiring/useAppPlaybackBridges.ts'), 'utf8');
+        expect([...wiring.matchAll(/\buseExternalPlaybackBridge\(\{\s*handleNextTrack\s*\}\)/g)]).toHaveLength(1);
     });
 
     it('keeps live broadcasts untimed while playing and ignores timeline seeks', async () => {
@@ -511,17 +525,31 @@ describe('external playback route', () => {
         expect(omniMock.playSongExternally).toHaveBeenCalledExactlyOnceWith(song, 0);
     });
 
-    it('retains the provider’s continuation through announce when it already reached a prepared song', async () => {
-        const ended = vi.fn();
-        const unsubscribe = engine.subscribeExternalPlayback(event => { if (event.type === 'ended') ended(event); });
-        omniMock.getExternalPlaybackStatus.mockResolvedValue(status({
-            isPlaying: false, ended: true, positionMs: 200000, continuationMediaIds: ['456', '789'],
-        }));
-        await engine.beginExternalPlayback(song, 0);
-        expect(ended).not.toHaveBeenCalled();
-        engine.announceExternalPlayback();
-        expect(ended).toHaveBeenCalledExactlyOnceWith({ type: 'ended', song, continuationMediaIds: ['456', '789'] });
-        unsubscribe();
+    it('passes the provider’s prepared continuation to the app queue once the song is announced', async () => {
+        const handleNextTrack = vi.fn();
+        function Bridge() {
+            useExternalPlaybackBridge({ handleNextTrack });
+            return null;
+        }
+        vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+        const root = createRoot(document.createElement('div'));
+        try {
+            act(() => root.render(createElement(Bridge)));
+            omniMock.getExternalPlaybackStatus.mockResolvedValue(status({
+                isPlaying: false, ended: true, positionMs: 200000, continuationMediaIds: ['456', '789'],
+            }));
+            await engine.beginExternalPlayback(song, 0);
+            expect(handleNextTrack).not.toHaveBeenCalled();
+            engine.announceExternalPlayback();
+            await vi.advanceTimersByTimeAsync(500);
+            expect(handleNextTrack).toHaveBeenCalledExactlyOnceWith({
+                allowStopOnMissing: true, playedToEnd: true, shouldNavigateToPlayer: false,
+                externalEndedSong: song, continuationMediaIds: ['456', '789'],
+            });
+        } finally {
+            act(() => root.unmount());
+            vi.unstubAllGlobals();
+        }
     });
 
     it('follows an already playing successor only if the full prefix matches the current queue', () => {

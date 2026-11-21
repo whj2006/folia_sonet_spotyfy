@@ -138,6 +138,7 @@ beforeEach(() => {
     hookRefs.list.length = 0;
     hookStates.list.length = 0;
     loader.mockReset();
+    vi.mocked(omni.getAudioSource).mockReset();
     vi.mocked(isSongUnavailable).mockReset().mockImplementation(() => false);
     getSongReplacement.mockReset().mockImplementation(async () => null);
     vi.mocked(loadOnlineLyricsState).mockReset().mockImplementation(async () => null);
@@ -524,6 +525,7 @@ describe('skip unplayable songs setting', () => {
     it('stops at a refused song once the whole queue has no playable address', async () => {
         audioSettings.autoSkipUnplayable = true;
         loader.mockResolvedValue(unavailable('region-restricted'));
+        vi.mocked(omni.getAudioSource).mockRejectedValue(new Error('region-blocked'));
         usePlaybackStore.setState({ playQueue: longQueue });
         const queue = controller();
         await queue.playSong(longQueue[0], longQueue);
@@ -536,6 +538,17 @@ describe('skip unplayable songs setting', () => {
         expect(usePlaybackStore.getState().playerState).toBe(PlayerState.IDLE);
     });
 
+    it('bounds automatic skips if the probed URLs still fail on playback', async () => {
+        audioSettings.autoSkipUnplayable = true;
+        loader.mockResolvedValue(unavailable('region-restricted'));
+        usePlaybackStore.setState({ playQueue: longQueue });
+        const queue = controller();
+        await queue.playSong(longQueue[0], longQueue);
+        await vi.waitFor(() => expect(queue.pause).toHaveBeenCalledOnce());
+        expect(loader).toHaveBeenCalledTimes(3);
+        expect(queue.playbackAutoSkipCountRef.current).toBe(2);
+    });
+
     /*
      * 探不到能播的就照这个原因停下。
      *
@@ -546,7 +559,6 @@ describe('skip unplayable songs setting', () => {
         audioSettings.autoSkipUnplayable = true;
         loader.mockResolvedValue(unavailable('purchase-required'));
         // 整队都探不到播放地址。
-        const { omni } = await import('@/services/onlineMusic/omni');
         vi.mocked(omni.getAudioSource).mockRejectedValue(new Error('region-blocked'));
         const queue = controller();
         await queue.playSong(songs[1], songs);

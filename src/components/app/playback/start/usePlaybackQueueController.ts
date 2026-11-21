@@ -334,6 +334,7 @@ export function usePlaybackQueueController({
     // in App.tsx only because everything about playback used to be.
     /** Rising id per playSong call: a newer call supersedes an older one still awaiting `beforePlay`. */
     const playSongCallIdRef = useRef(0);
+    const pendingPlayRef = useRef<{ song: SongResult; completion: Promise<void> } | null>(null);
     /** FM state from before the oldest play that has not shown its song yet; a play that does not land puts it back. */
     // `queueWrites`: the whole-queue writes when it was kept. One that came since (a mod's replaceQueue ended FM)
     // makes it stale: no later play puts FM back to it.
@@ -491,13 +492,14 @@ export function usePlaybackQueueController({
         queue: SongResult[],
         fromIndex: number,
         isFm: boolean,
+        acceptExternalCandidates = false,
     ): Promise<number> => {
-        const loop = queueLoopMode(loopMode, isFm);
-        const quality = useAudioSettingsStore.getState().audioQuality;
+        const { loopMode: currentLoopMode, audioQuality: quality } = useAudioSettingsStore.getState();
+        const loop = queueLoopMode(currentLoopMode, isFm);
         let index = fromIndex;
         // 最多走完整圈：整队都不可播时不要无限转。
         for (let step = 0; step < queue.length; step += 1) {
-            index = nextQueueIndex(index, queue.length, loop);
+            index = nextQueueIndex(queue.length, index, loop);
             if (index < 0) return -1;
             const candidate = queue[index];
             if (!candidate) return -1;
@@ -506,6 +508,7 @@ export function usePlaybackQueueController({
             // 元数据已经写明不可用的，直接算过。
             if (isSongUnavailable(candidate)) continue;
             if (!omni.canPlaySong(candidate)) continue;
+            if (acceptExternalCandidates && omni.canPlayExternally(candidate)) return index;
             // 已经有缓存字节的，一定放得出来。
             if (await hasCachedSongAudio(candidate).catch(() => false)) return index;
             try {
@@ -516,7 +519,7 @@ export function usePlaybackQueueController({
             }
         }
         return -1;
-    }, [loopMode]);
+    }, []);
 
     const buildQueueWithReplacementSong = useCallback((
         queue: SongResult[],
@@ -610,7 +613,7 @@ export function usePlaybackQueueController({
     }, [clearPendingUnavailableSkip, pendingUnavailableSkipIntervalRef, pendingUnavailableSkipTimerRef, setStatusMsg, t]);
 
     // Loads one requested song and normalizes queue behavior across sources.
-    const playSong = useCallback(async (
+    const playRequestedSong = useCallback(async (
         requestedSong: SongResult,
         queue: SongResult[] = [],
         isFmCall: boolean = false,
@@ -936,7 +939,7 @@ export function usePlaybackQueueController({
              * 表现就是「卡一会儿才停」。这里改成和 handleNextTrack 同一套预探测：逐首要
              * 播放地址，跳过拿不到的，直接把播放器指过去，不再一首首等它失败。
              */
-            if (nextSong && (isPlaybackInterfaceHidden() || readAutoSkipUnplayable())) {
+            if (nextSong && skipCount < MAX_UNAVAILABLE_AUTO_SKIP_COUNT && (isPlaybackInterfaceHidden() || readAutoSkipUnplayable())) {
                 const probeQueue = readClickTimeQueue() ?? newQueue;
                 const fromIndex = queueIndexOf(queueContext, song);
                 const playableIndex = fromIndex >= 0
@@ -1447,6 +1450,16 @@ export function usePlaybackQueueController({
         userId,
     ]);
 
+    const playSong = useCallback((...args: Parameters<typeof playRequestedSong>) => {
+        const request = { song: args[0], completion: playRequestedSong(...args) };
+        pendingPlayRef.current = request;
+        const clear = () => {
+            if (pendingPlayRef.current === request) pendingPlayRef.current = null;
+        };
+        void request.completion.then(clear, clear);
+        return request.completion;
+    }, [playRequestedSong]);
+
     const playOnlineQueueFromStart = useCallback((songs: SongResult[]) => {
         const retainedSongs = getPlayableOnlineQueue(songs);
         const firstPlayableSong = retainedSongs.find(isQueueSongPlayable);
@@ -1591,10 +1604,17 @@ export function usePlaybackQueueController({
         onAddNavidromeSongsToQueue,
     ]);
 
-    const handleNextTrack = useCallback(async (options?: NextTrackOptions) => {
+    const handleNextTrack = useCallback(async (options?: NextTrackOptions): Promise<void> => {
         if (isNowPlayingStageActive) return;
         const externalState = options?.externalEndedSong ? usePlaybackStore.getState() : null;
         if (externalState && (!isExternalRoute() || !isSamePlaybackSong(options?.externalEndedSong, externalState.currentSong))) return;
+        const pendingPlay = pendingPlayRef.current;
+        if (externalState && pendingPlay && !isSamePlaybackSong(pendingPlay.song, externalState.currentSong)) {
+            // A click can be waiting for a hook or loader while the external player still shows the old song.
+            await pendingPlay.completion.catch(() => undefined);
+            await latestQueueActionsRef.current.handleNextTrack(options);
+            return;
+        }
         // A provider can report completion as soon as the song is announced, before React renders.
         const songAtStep = externalState?.currentSong ?? currentSong;
         const queueAtStep = externalState?.playQueue ?? playQueue;
@@ -1759,11 +1779,25 @@ export function usePlaybackQueueController({
              * 全部问完都不行（-1）就按原样播下一首：让它走自己的失败路径，至少用户看得到原因。
              */
             let targetIndex = nextIndex;
+            let queueForPlayback = queueAtStep;
             if (shouldProbeBeforePlay(options) && !omni.canPlayExternally(queueAtStep[nextIndex])) {
-                const playable = await findNextPlayableIndex(queueAtStep, currentIndex, isFmAtStep);
+                const playCallAtProbe = playSongCallIdRef.current;
+                const dropsAtProbe = playsDroppedSoFar();
+                const playable = await findNextPlayableIndex(queueAtStep, currentIndex, isFmAtStep, externalState !== null);
+                if (externalState) {
+                    const live = usePlaybackStore.getState();
+                    if (playSongCallIdRef.current !== playCallAtProbe || playsDroppedSoFar() !== dropsAtProbe
+                        || !isExternalRoute() || !isSamePlaybackSong(live.currentSong, songAtStep)) return;
+                    if (!samePlaybackKeySequence(live.playQueue, queueAtStep) || live.isFmMode !== isFmAtStep
+                        || useAudioSettingsStore.getState().loopMode !== loopAtStep) {
+                        void latestQueueActionsRef.current.handleNextTrack(options);
+                        return;
+                    }
+                    queueForPlayback = live.playQueue;
+                }
                 if (playable >= 0) targetIndex = playable;
             }
-            void playSong(queueAtStep[targetIndex], queueAtStep, isFmAtStep, {
+            void playSong(queueForPlayback[targetIndex], queueForPlayback, isFmAtStep, {
                 shouldNavigateToPlayer,
                 unavailableSkipCount: options?.unavailableSkipCount,
                 isAutomixAdvance: options?.isAutomixAdvance,

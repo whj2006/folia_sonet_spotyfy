@@ -32,6 +32,7 @@ import { useAutoLyricCalibration } from '../playback/useAutoLyricCalibration';
 import { makeSongCurrent } from '../playback/currentSong';
 import { useRecentPlaysRecorder } from '../home/explore/useRecentPlaysRecorder';
 import { useElectronPlaybackBridge } from '../playback/bridges/useElectronPlaybackBridge';
+import { useExternalPlaybackBridge } from '../playback/bridges/useExternalPlaybackBridge';
 import { usePlaybackAudioBridge } from '../playback/bridges/usePlaybackAudioBridge';
 import { usePlaybackInteractionBridge } from '../playback/bridges/usePlaybackInteractionBridge';
 import { usePlaybackReporter } from '../playback/bridges/usePlaybackReporter';
@@ -78,6 +79,8 @@ export const useAppPlaybackBridges = (model: Input) => {
         stageLyricsSession, stageStatus, starredNavidromeSongIds, syncNowPlayingClock, syncOutputGain,
         syncStageLyricsClock, t, theme, themeSettling
     } = model;
+    useExternalPlaybackBridge({ handleNextTrack });
+
     /*
      * 当前曲目一变就恢复它该有的主题。判据只有一个：songKey。
      *

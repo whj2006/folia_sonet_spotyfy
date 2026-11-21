@@ -15,6 +15,8 @@ import type { LocalSong, OnlineLyricsState, UnifiedSong } from '@/types';
 const env = vi.hoisted(() => ({
     blockedIds: new Set<string>(),
     external: false,
+    directSongIds: new Set<UnifiedSong['id']>(),
+    cacheGate: null as Promise<null> | null,
     externalPrepared: false,
     retryAudio: false,
     externalStarts: vi.fn(async (..._args: unknown[]) => {}),
@@ -68,7 +70,7 @@ vi.mock('@/services/hostExtensionHooks', () => ({
     // A play that fails tells the extensions (Folium playback.failed); nothing listens here.
     notifyPlaybackFailed: () => undefined,
 }));
-vi.mock('@/services/onlineMusic/omni', () => ({ omni: { canPlaySong: (song: { id: string }) => !env.blockedIds.has(song.id), canPlayExternally: () => env.external, isExternalPlaybackPrepared: () => env.externalPrepared, getProviderLabel: (id: string) => id } }));
+vi.mock('@/services/onlineMusic/omni', () => ({ omni: { canPlaySong: (song: { id: string }) => !env.blockedIds.has(song.id), canPlayExternally: (song: { id: string }) => env.external && !env.directSongIds.has(song.id), isExternalPlaybackPrepared: () => env.externalPrepared, getProviderLabel: (id: string) => id } }));
 vi.mock('@/services/onlineMusic/externalPlayback', async importOriginal => ({
     ...await importOriginal<typeof import('@/services/onlineMusic/externalPlayback')>(),
     beginExternalPlayback: (...args: unknown[]) => env.externalStarts(...args),
@@ -77,7 +79,7 @@ vi.mock('@/services/onlineMusic/externalPlayback', async importOriginal => ({
 }));
 vi.mock('@/services/onlineMusic/songAvailability', () => ({ askPlayedSong: () => null, isSongUnavailable: () => false }));
 vi.mock('@/services/onlineMusic/resourceCache', () => ({
-    hasCachedSongAudio: async () => null,
+    hasCachedSongAudio: vi.fn(async () => await env.cacheGate),
     getCachedSongCoverUrl: async (song: { id: string }) => { env.note(`wait cover ${song.id}`); return env.coverFor.get(song.id) ?? null; },
 }));
 vi.mock('@/services/prefetchService', () => ({
@@ -125,6 +127,8 @@ const { retireBlobUrl } = await import('@/services/playbackBlobUrls');
 const { makeSongCurrent, dropPlaysInFlight } = await import('@/components/app/playback/currentSong');
 const { dropProviderSongs } = await import('@/library/app/createLibraryAccountPort');
 const { removeFromCache } = await import('@/services/db');
+const { hasCachedSongAudio } = await import('@/services/onlineMusic/resourceCache');
+const { useAudioSettingsStore } = await import('@/stores/useAudioSettingsStore');
 const { resetPlaybackStore, watchCurrentSong } = await import('./currentSongWatch');
 const { onlineFailureOf } = await import('@/services/onlineMusic/failure/onlineFailureCase');
 const unavailable = (caseId: 'sign-in-needed' | 'no-audio') => ({
@@ -146,6 +150,9 @@ beforeEach(() => {
     resetPlaybackStore();
     env.blockedIds.clear();
     env.external = false;
+    env.directSongIds.clear();
+    env.cacheGate = null;
+    vi.mocked(hasCachedSongAudio).mockClear();
     env.externalPrepared = false;
     env.retryAudio = false;
     env.externalStarts.mockClear();
@@ -227,6 +234,58 @@ describe('playSong and the current song (online)', () => {
         usePlaybackStore.setState({ currentSong: songA, playQueue: [songA, songQ] });
         await queue.handleNextTrack({ externalEndedSong: songA, allowStopOnMissing: true, playedToEnd: true });
         await vi.waitFor(() => expect(env.externalStarts).toHaveBeenCalledWith(songQ, 0, { songs: [songA, songQ], isFm: false }));
+    });
+
+    it('can continue to an external song after an earlier direct track cannot provide audio', async () => {
+        env.external = true;
+        env.directSongIds.add(songB.id);
+        const songs = [songA, songB, songQ];
+        usePlaybackStore.setState({ currentSong: songA, playQueue: songs });
+        const { queue } = mount();
+        await queue.handleNextTrack({ externalEndedSong: songA, allowStopOnMissing: true, playedToEnd: true });
+        await vi.waitFor(() => expect(env.externalStarts).toHaveBeenCalledExactlyOnceWith(songQ, 0, { songs, isFm: false }));
+    });
+
+    it('lets a pending manual selection finish before advancing an ended external song', async () => {
+        const allowed = deferred<void>();
+        env.beforePlay = allowed.promise;
+        env.external = true;
+        const songs = [songA, songB, songQ];
+        usePlaybackStore.setState({ currentSong: songA, playQueue: songs });
+        const { queue } = mount();
+        const manual = queue.playSong(songQ, songs);
+        const advance = queue.handleNextTrack({ externalEndedSong: songA, allowStopOnMissing: true, playedToEnd: true });
+        allowed.resolve();
+        await Promise.all([manual, advance]);
+        await new Promise(resolve => setImmediate(resolve));
+        expect(env.externalStarts).toHaveBeenCalledExactlyOnceWith(songQ, 0, { songs, isFm: false });
+        expect(usePlaybackStore.getState().currentSong?.id).toBe(songQ.id);
+    });
+
+    it.each(['manual selection', 'queue clear'] as const)('honors a %s while an external song’s automatic step is checking audio', async action => {
+        const probe = deferred<null>();
+        const previousLoop = useAudioSettingsStore.getState().loopMode;
+        useAudioSettingsStore.setState({ loopMode: 'all' });
+        env.external = true;
+        env.directSongIds.add(songB.id);
+        env.cacheGate = probe.promise;
+        const songs = [songQ, songA, songB];
+        usePlaybackStore.setState({ currentSong: songA, playQueue: songs });
+        const { queue } = mount();
+        const advance = queue.handleNextTrack({ externalEndedSong: songA, allowStopOnMissing: true, playedToEnd: true });
+        try {
+            await vi.waitFor(() => expect(hasCachedSongAudio).toHaveBeenCalledExactlyOnceWith(songB));
+            if (action === 'queue clear') queue.clearQueue();
+            else await queue.playSong(songQ, songs);
+            probe.resolve(null);
+            await advance;
+            await new Promise(resolve => setImmediate(resolve));
+            expect(usePlaybackStore.getState().currentSong?.id).toBe(action === 'queue clear' ? songA.id : songQ.id);
+            if (action === 'queue clear') expect(usePlaybackStore.getState().playQueue).toEqual([]);
+        } finally {
+            probe.resolve(null);
+            useAudioSettingsStore.setState({ loopMode: previousLoop });
+        }
     });
 
 
