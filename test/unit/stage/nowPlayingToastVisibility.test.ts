@@ -1,14 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
+import type * as Runtime from '../../../src/platform/runtime';
 import { buildAppOverlaysModel } from '../../../src/components/app/overlays/buildAppOverlaysModel';
 import { shouldShowNowPlayingToast } from '../../../src/components/app/overlays/now-playing-toast/nowPlayingToastVisibility';
 import { wallPageKey } from '../../../src/components/app/lattice/wallLocate';
 import { useAppViewStore } from '../../../src/stores/useAppViewStore';
 import { usePlaybackStore } from '../../../src/stores/usePlaybackStore';
+import { usePlaybackEntryViewStore } from '../../../src/stores/usePlaybackEntryViewStore';
 import { usePlayingSongLocatorStore } from '../../../src/stores/usePlayingSongLocatorStore';
 import { PlayerState, type SongResult } from '../../../src/types';
 import { getPlaybackSongKey } from '../../../src/utils/appPlaybackGuards';
 
 // test/unit/stage/nowPlayingToastVisibility.test.ts
+
+const isAndroidAppShell = vi.hoisted(() => vi.fn(() => false));
+vi.mock('../../../src/platform/runtime', async importOriginal => ({
+    ...await importOriginal<typeof Runtime>(),
+    isAndroidAppShell,
+}));
 
 describe('now playing toast visibility', () => {
     it.each(['player', 'lattice'] as const)('shows on %s without the home opt-in', view => {
@@ -24,6 +32,37 @@ describe('now playing toast visibility', () => {
         expect(shouldShowNowPlayingToast({ mode: 'auto', view: 'home', showOnHome: false })).toBe(false);
         expect(shouldShowNowPlayingToast({ mode: 'always', view: 'home', showOnHome: true })).toBe(true);
         expect(shouldShowNowPlayingToast({ mode: 'never', view: 'lattice', showOnHome: true })).toBe(false);
+    });
+
+    it.each([
+        { android: true, state: PlayerState.PAUSED, resume: true, entry: 'player' as const, opens: true },
+        { android: true, state: PlayerState.IDLE, resume: true, entry: 'player' as const, opens: true },
+        { android: true, state: PlayerState.IDLE, resume: false, entry: 'player' as const, opens: false },
+        { android: true, state: PlayerState.PAUSED, resume: true, entry: 'stay' as const, opens: false },
+        { android: true, state: PlayerState.PLAYING, resume: false, entry: 'player' as const, opens: false },
+        { android: false, state: PlayerState.PAUSED, resume: true, entry: 'player' as const, opens: false },
+    ])('respects playback entry and transport intent on the capsule ($android, $state, $resume, $entry)', ({ android, state, resume, entry, opens }) => {
+        isAndroidAppShell.mockReturnValue(android);
+        const previousEntry = usePlaybackEntryViewStore.getState().playbackEntryView;
+        usePlaybackEntryViewStore.setState({ playbackEntryView: entry });
+        const togglePlay = vi.fn((event?: unknown, onResumeRequested?: () => void) => {
+            expect(event).toBeUndefined();
+            if (resume) onResumeRequested?.();
+        });
+        const navigateToPlayer = vi.fn();
+        try {
+            const model = buildAppOverlaysModel({
+                currentView: 'home', currentSong: { id: 'track', name: 'Track' }, playerState: state,
+                canToggleCurrentPlayback: true, isNowPlayingControlDisabled: false, playQueue: [],
+                togglePlay, navigateToPlayer,
+            } as unknown as Parameters<typeof buildAppOverlaysModel>[0]);
+            model.floatingControls?.onTogglePlay();
+            expect(togglePlay).toHaveBeenCalledTimes(1);
+            expect(navigateToPlayer).toHaveBeenCalledTimes(opens ? 1 : 0);
+        } finally {
+            isAndroidAppShell.mockReturnValue(false);
+            usePlaybackEntryViewStore.setState({ playbackEntryView: previousEntry });
+        }
     });
 
     it('routes a Lattice card click to the locate of the wall', () => {

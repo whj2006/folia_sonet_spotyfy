@@ -1,6 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileMusic, FolderPlus, RefreshCw, type LucideIcon } from 'lucide-react';
+import { FileMusic, FolderPlus, RefreshCw, ScanLine, type LucideIcon } from 'lucide-react';
+import { isAndroidNativeRuntime } from '../../../services/nativeLocalMusic';
 import type { LocalLibraryGroup, LocalPlaylist, LocalSong } from '../../../types';
 import type { LibraryCollectionDescriptor } from '../../core/collection/collection.contract';
 import type { LibraryDirectoryBatchController, LibraryHiddenScope } from '../../core/directory/directory.contract';
@@ -57,12 +58,14 @@ const LOCAL_ACTION_ICONS: Record<string, LucideIcon> = {
     'import-folder': FolderPlus,
     'refresh-folders': RefreshCw,
     'import-playlist': FileMusic,
+    'scan-device-music': ScanLine,
 };
 
 const LOCAL_ACTION_IDS: Record<string, LibraryHomeActionId> = {
     'import-folder': 'home-import-folder',
     'refresh-folders': 'home-refresh-folders',
     'import-playlist': 'home-import-playlist',
+    'scan-device-music': 'home-scan-device-music',
 };
 
 export const BravaisHomeOnline: React.FC<BravaisHomeSourceCommonProps & {
@@ -152,12 +155,13 @@ export const BravaisHomeLocal: React.FC<BravaisHomeSourceCommonProps & {
         reloadAllTrees: directoryTrees.reloadAll,
     });
     const activeSection = local.activeSection;
-    const localActions = resolveLocalHomeActions(actionState)
+    const localActions = resolveLocalHomeActions(actionState, { deviceScan: isAndroidNativeRuntime() })
         .filter(action => common.declaredActions.actions.includes(LOCAL_ACTION_IDS[action.id]));
     const runAction = (id: string) => {
         if (id === 'import-folder') void homeActions.importFolder();
         else if (id === 'refresh-folders') void homeActions.refreshFolders();
         else if (id === 'import-playlist') playlistFileInputRef.current?.click();
+        else if (id === 'scan-device-music') void homeActions.scanDeviceMusic();
     };
     const runActionRef = useRef(runAction);
     runActionRef.current = runAction;

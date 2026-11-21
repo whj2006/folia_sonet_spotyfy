@@ -14,8 +14,10 @@ import type { AppView } from '../stores/useAppViewStore';
 // 而视图状态本来就在 useAppViewStore 里，读它最准。原生侧（MainActivity.applyImmersiveMode）
 // 只负责执行这个已经算好的结论。
 export const useImmersiveLyricsBars = (currentView: AppView | null | undefined): void => {
+    const isAndroid = isCapacitorAndroid();
+    const isLyricsView = currentView === 'player';
     useEffect(() => {
-        if (!isCapacitorAndroid()) return;
-        void setNativeImmersive(currentView === 'player');
-    }, [currentView]);
+        if (!isAndroid) return;
+        void setNativeImmersive(isLyricsView);
+    }, [isAndroid, isLyricsView]);
 };

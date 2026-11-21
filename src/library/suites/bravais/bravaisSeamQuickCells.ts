@@ -77,6 +77,7 @@ const QUICK_ORDER: Readonly<Record<string, number>> = {
     'organize-song-info': 7,
     directory: 0,
     'home-import-folder': 1,
+    'home-scan-device-music': 1,
     'home-refresh-folders': 2,
     'refresh-navidrome': 2,
     'refresh-explore': 2,

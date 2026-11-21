@@ -13,6 +13,8 @@ import { resolvePlaybackNeighbors } from '../../../utils/playbackNeighbors';
 import { getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
 import { getSongAlbumLabel, getSongArtistLabel } from '../../../services/onlineMusic/songMetadata';
 import { setPlayerState } from '../../../stores/usePlaybackStore';
+import { usePlaybackEntryViewStore } from '../../../stores/usePlaybackEntryViewStore';
+import { isAndroidAppShell } from '../../../platform/runtime';
 import { locatePlayingSongOnWall } from '../lattice/wallLocate';
 import { setIsDevDebugOverlayVisible, setIsMemoryMonitorVisible } from '../../../stores/useAppChromeStore';
 import type { SlotContextFromApp } from '../../FloatingPlayerControls';
@@ -115,7 +117,7 @@ export type AppOverlaysDeps = {
     stageActiveEntryKind: string | null;
     syncStageLyricsClock: (timeSec: number, endTimeSec: number, nextPlayerState: PlayerState, startTimeSec?: number) => void;
     stageLyricsClockRef: React.MutableRefObject<{ startTimeSec: number }>;
-    togglePlay: FloatingControlsProps['onTogglePlay'];
+    togglePlay: (event?: React.MouseEvent | KeyboardEvent, onResumeRequested?: () => void) => void;
     toggleLoop: FloatingControlsProps['onToggleLoop'];
     navigateToPlayer: () => void;
     navigateFromPlayerCapsule: () => void;
@@ -345,7 +347,13 @@ export const buildAppOverlaysModel = ({
                         onSeekMainAudio(time);
                     }
                 },
-                onTogglePlay: togglePlay,
+                onTogglePlay: () => togglePlay(undefined, () => {
+                    if (currentView === 'home' && isAndroidAppShell()
+                        && !isNowPlayingControlDisabled && canToggleCurrentPlayback
+                        && usePlaybackEntryViewStore.getState().playbackEntryView === 'player') {
+                        navigateToPlayer();
+                    }
+                }),
                 onToggleLoop: toggleLoop,
                 onNavigateToPlayer: navigateFromPlayerCapsule,
                 noTrackText,

@@ -146,18 +146,23 @@ export function usePlaybackInteractionBridge({
         });
     }, [audioRef, audioSrc, currentSong, playerState, resumePlayback]);
 
-    const togglePlay = useCallback((event?: React.MouseEvent | KeyboardEvent) => {
+    const togglePlay = useCallback((event?: React.MouseEvent | KeyboardEvent, onResumeRequested?: () => void) => {
         event?.stopPropagation();
 
         if (isNowPlayingStageActive) {
             return;
         }
 
+        const resume = () => {
+            startPlaybackFromInteraction();
+            onResumeRequested?.();
+        };
+
         if (activePlaybackContext === 'stage' && stageActiveEntryKind === 'lyrics' && !audioSrc) {
             if (playerState === PlayerState.PLAYING) {
                 pausePlayback();
             } else {
-                startPlaybackFromInteraction();
+                resume();
             }
             return;
         }
@@ -165,7 +170,7 @@ export function usePlaybackInteractionBridge({
         // mpv plays this song: the deck below is silent and has no source. No fades on that route.
         if (isHifiRoute()) {
             if (hifiTransport.isPaused()) {
-                startPlaybackFromInteraction();
+                resume();
             } else {
                 pausePlayback();
             }
@@ -175,7 +180,7 @@ export function usePlaybackInteractionBridge({
         // The provider's own player sounds this song; its own paused state is the answer.
         if (isExternalRoute()) {
             if (isExternalPaused()) {
-                startPlaybackFromInteraction();
+                resume();
             } else {
                 pausePlayback();
             }
@@ -185,7 +190,7 @@ export function usePlaybackInteractionBridge({
         // The element is still playing while a pause fades out, so the check below would read it as
         // playing and pause again. A second press during the fade is a resume.
         if (playbackFade.isFadingOut()) {
-            startPlaybackFromInteraction();
+            resume();
             return;
         }
 
@@ -207,7 +212,7 @@ export function usePlaybackInteractionBridge({
             if (shouldPauseNativePlayback(playerState, nativePlaybackEngine.isPlaying())) {
                 pausePlayback();
             } else {
-                startPlaybackFromInteraction();
+                resume();
             }
             return;
         }
@@ -221,7 +226,7 @@ export function usePlaybackInteractionBridge({
             if (!audioRef.current.paused && !audioRef.current.ended) {
                 pausePlayback();
             } else {
-                startPlaybackFromInteraction();
+                resume();
             }
             return;
         }
@@ -240,7 +245,7 @@ export function usePlaybackInteractionBridge({
         if (playerState === PlayerState.PLAYING) {
             pausePlayback();
         } else {
-            startPlaybackFromInteraction();
+            resume();
         }
     }, [activePlaybackContext, audioRef, audioSrc, isNowPlayingStageActive, isTransitionAudible, nativeTakesRef, pausePlayback, playerState, startPlaybackFromInteraction, stageActiveEntryKind]);
 

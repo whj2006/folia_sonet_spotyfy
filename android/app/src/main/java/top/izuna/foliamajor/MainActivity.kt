@@ -149,17 +149,13 @@ class MainActivity : BridgeActivity() {
          */
         @JvmStatic
         fun setImmersiveMode(activity: Activity?, enabled: Boolean) {
-            immersiveModeEnabled = enabled
-            if (activity !is MainActivity) {
-                return
-            }
-            val main = activity as MainActivity
-            main.runOnUiThread {
+            if (activity !is MainActivity) return
+            activity.runOnUiThread {
                 try {
-                    if (main.isFinishing || main.isDestroyed) return@runOnUiThread
-                    main.applyImmersiveMode()
-                    // 栏位一变，系统会把 inset 重新写成 padding，挖孔那套也得跟着重压一次。
-                    PhoneFitCutout.apply(main)
+                    if (activity.isFinishing || activity.isDestroyed || immersiveModeEnabled == enabled) return@runOnUiThread
+                    immersiveModeEnabled = enabled
+                    // 页面切换只更新栏位显隐；常驻的 inset 监听负责吸收系统的 padding。
+                    activity.applySystemBarVisibility()
                 } catch (error: Throwable) {
                     Log.w(TAG, "apply immersive mode failed", error)
                 }
@@ -636,8 +632,6 @@ class MainActivity : BridgeActivity() {
      * 只覆盖状态栏、不覆盖导航栏，而且它在 JS 加载后才执行，会把这里压好的状态冲掉。
      */
     private fun applyImmersiveMode() {
-        val decorView = window.decorView
-
         // 内容绘制到系统栏之下（含刘海/挖孔区域）。
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -649,7 +643,15 @@ class MainActivity : BridgeActivity() {
             window.setNavigationBarContrastEnforced(false)
         }
 
-        val controller = WindowCompat.getInsetsController(window, decorView)
+        applySystemBarVisibility()
+
+        // 栏位变了之后 WebView 常常还按上一次的尺寸画着，顶部就留一条与内容无关的黑带。
+        // 这一步必须跟着 setDecorFitsSystemWindows 一起做（照 folia-android 的 AdaptiveLayout）。
+        requestWebViewRelayout()
+    }
+
+    private fun applySystemBarVisibility() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.setSystemBarsBehavior(
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE)
         if (immersiveModeEnabled) {
@@ -668,10 +670,6 @@ class MainActivity : BridgeActivity() {
             // 其余页面：状态栏回来。滑动手势调出导航栏的行为仍由上面的 behavior 管。
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
-
-        // 栏位变了之后 WebView 常常还按上一次的尺寸画着，顶部就留一条与内容无关的黑带。
-        // 这一步必须跟着 setDecorFitsSystemWindows 一起做（照 folia-android 的 AdaptiveLayout）。
-        requestWebViewRelayout()
     }
 
     /** 让 WebView 重新量一次：栏位 / 尺寸变化后它不会自己跟着变。 */

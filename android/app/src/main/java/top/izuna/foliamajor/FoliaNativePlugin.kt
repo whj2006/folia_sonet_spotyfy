@@ -698,7 +698,7 @@ class FoliaNativePlugin : Plugin() {
      * 才会隐藏 —— 首页 / 搜索 / 设置这些页面状态栏一直在，时间电量通知图标看得见。
      *
      * 原生不知道「哪个页面算歌词页」，所以判定交给 Web 层，这里只执行结论。
-     * 切换后会连带重压一次挖孔适配（系统栏一显一隐，inset 会被重写成 padding）。
+     * 窗口边到边的布局已经在 Activity 配置好，栏位变化由常驻的 inset 监听处理。
      */
     @PluginMethod
     fun setImmersive(call: PluginCall) {

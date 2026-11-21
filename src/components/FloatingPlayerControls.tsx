@@ -10,6 +10,8 @@ import TrackTitleNavigator from './floating-player/TrackTitleNavigator';
 import PlayerControlSlotButton from './floating-player/PlayerControlSlotButton';
 import PlayerBottomBarPositioner from './floating-player/PlayerBottomBarPositioner';
 import { usePlayerBarScrollSlide } from './floating-player/usePlayerBarScrollSlide';
+import { useCapsuleTouchReveal } from './floating-player/useCapsuleTouchReveal';
+import { isAndroidAppShell } from '../platform/runtime';
 import PlayerControlSlotPicker from './floating-player/PlayerControlSlotPicker';
 import PlayerControlSlotSuggestion from './floating-player/PlayerControlSlotSuggestion';
 import CapsuleQuickActions, { useCapsuleQuickActionsDwell } from './floating-player/CapsuleQuickActions';
@@ -76,8 +78,6 @@ const HOVER_COLLAPSE_DELAY_MS = 100;
 const COMPACT_HOVER_EXPAND_DELAY_MS = 70;
 const COMPACT_HOVER_COLLAPSE_DELAY_MS = 180;
 const HOVER_HITBOX_BOTTOM_BUFFER_PX = 32;
-/** 手指浮出的那排命令（连同它撑开的胶囊）这么久没碰就收起。 */
-const TOUCH_REVEAL_MS = 4000;
 /** 手指按下到抬起挪得比这少才算点了一下胶囊，多了是在拖进度条。 */
 const TOUCH_TAP_SLOP_PX = 10;
 /** 手指点出那排之后，这么久内补发的那一下 click 不算数（见 swallowStrayClick）。 */
@@ -244,33 +244,9 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
     const [isHovered, setIsHovered] = useState(false);
     // 最近一次进入悬停区的是不是手指。只在进入和按下时写、值不变就不更新，不跟指针移动。
     const [isTouchHover, setIsTouchHover] = useState(false);
-    // 手指没有悬停：播放页上点开胶囊、或者一暂停，上方那排命令就直接浮出，连同撑开的胶囊
-    // TOUCH_REVEAL_MS 没碰就一起收起；点胶囊以外的地方立刻收。
-    const [isTouchRevealed, setIsTouchRevealed] = useState(false);
-    const touchRevealTimerRef = useRef<number | null>(null);
     // 悬停区：胶囊和浮在它上方的那两样。在这里面按下算「还在用」，在外面按下就收。
     const hoverAreaRef = useRef<HTMLDivElement | null>(null);
-    const stopTouchRevealTimer = useCallback(() => {
-        if (touchRevealTimerRef.current !== null) {
-            window.clearTimeout(touchRevealTimerRef.current);
-            touchRevealTimerRef.current = null;
-        }
-    }, []);
-    const startTouchRevealTimer = useCallback(() => {
-        stopTouchRevealTimer();
-        touchRevealTimerRef.current = window.setTimeout(() => {
-            touchRevealTimerRef.current = null;
-            setIsTouchRevealed(false);
-        }, TOUCH_REVEAL_MS);
-    }, [stopTouchRevealTimer]);
-    const revealOnTouch = useCallback(() => {
-        setIsTouchRevealed(true);
-        startTouchRevealTimer();
-    }, [startTouchRevealTimer]);
-    const endTouchReveal = useCallback(() => {
-        stopTouchRevealTimer();
-        setIsTouchRevealed(false);
-    }, [stopTouchRevealTimer]);
+    const { isTouchRevealed, revealOnTouch, endTouchReveal } = useCapsuleTouchReveal(hoverAreaRef);
     // 触屏上点胶囊本身：那排命令已经浮着就开命令面板，没浮着这一下只把它（和胶囊）点出来。
     // 那排此刻出不来（提议条占着、整排失效）时照旧：展开着就开面板，收起着就只展开。
     const showExpandedRef = useRef(false);
@@ -426,19 +402,16 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
     // 墙上（首页的资料库墙、Lattice）封面就是定位按钮，原来叠在墙工具按钮上方的那颗紧凑档里不画。
     const compactLocate = isCompact && currentView !== 'player' ? wallLocate : null;
 
-    // 一暂停就浮出：只在播放页、主指针是触屏（或者上一次碰胶囊的是手指）时。只认从播放到暂停那一下，
-    // 打开应用、切到播放页时本来就停着的不算。
-    const previousPlayerStateRef = useRef(playerState);
+    // 触屏上一暂停就浮出。安卓第一次进入歌词页也直接展开，播放与切歌控件不需要再点一次。
+    const previousPlaybackRef = useRef({ playerState, view: null as FloatingPlayerControlsProps['currentView'] | null });
     useEffect(() => {
-        const wasPlaying = previousPlayerStateRef.current === PlayerState.PLAYING;
-        previousPlayerStateRef.current = playerState;
-        // 控件隐着、胶囊正当着命令面板时不浮：那时收起的 effect 不会再跑，浮出去就没人收。
-        const mustStayDown = isHidden || isPositioning || isMorphedIntoPalette;
-        if (wasPlaying && playerState === PlayerState.PAUSED && currentView === 'player' && !mustStayDown
-            && (!supportsFinePointer || isTouchHover)) {
-            revealOnTouch();
-        }
-    }, [currentView, isHidden, isMorphedIntoPalette, isPositioning, isTouchHover, playerState, revealOnTouch, supportsFinePointer]);
+        const previous = previousPlaybackRef.current;
+        previousPlaybackRef.current = { playerState, view: currentView };
+        if (currentView !== 'player' || hideControlBar || isHidden || isPositioning || isMorphedIntoPalette || isHoverSuppressed) return;
+        const pausedNow = previous.playerState === PlayerState.PLAYING && playerState === PlayerState.PAUSED;
+        const enteredOnAndroid = previous.view !== 'player' && isAndroidAppShell();
+        if ((pausedNow || enteredOnAndroid) && (!supportsFinePointer || isTouchHover)) revealOnTouch();
+    }, [currentView, hideControlBar, isHidden, isHoverSuppressed, isMorphedIntoPalette, isPositioning, isTouchHover, playerState, revealOnTouch, supportsFinePointer]);
 
     // 离开播放页、控件自动隐藏、进定位模式、胶囊变成命令面板：浮出的那排都不该留着，面板交还时胶囊照常收着。
     const touchRevealMustEnd = currentView !== 'player' || isHidden || isPositioning || isMorphedIntoPalette || isHoverSuppressed;
@@ -447,34 +420,6 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
             endTouchReveal();
         }
     }, [endTouchReveal, touchRevealMustEnd]);
-
-    // 浮着的时候：在悬停区里按下先停住计时（拖进度条、长按槽位时不能半路收起），抬起再重新数 4 秒；
-    // 在外面按下（包括命令面板、换按钮的浮层）立刻收。只在浮着时挂监听，都是按下抬起级别的事件。
-    useEffect(() => {
-        if (!isTouchRevealed) {
-            return;
-        }
-        const onPointerDown = (event: PointerEvent) => {
-            if (event.target instanceof Node && hoverAreaRef.current?.contains(event.target)) {
-                stopTouchRevealTimer();
-                return;
-            }
-            endTouchReveal();
-        };
-        const onPointerUp = () => {
-            if (touchRevealTimerRef.current === null) {
-                startTouchRevealTimer();
-            }
-        };
-        window.addEventListener('pointerdown', onPointerDown, true);
-        window.addEventListener('pointerup', onPointerUp, true);
-        window.addEventListener('pointercancel', onPointerUp, true);
-        return () => {
-            window.removeEventListener('pointerdown', onPointerDown, true);
-            window.removeEventListener('pointerup', onPointerUp, true);
-            window.removeEventListener('pointercancel', onPointerUp, true);
-        };
-    }, [endTouchReveal, isTouchRevealed, startTouchRevealTimer, stopTouchRevealTimer]);
 
     // 上限依赖视口高度，窗口变矮时要跟着收，否则虚线框会画到屏幕外。
     useEffect(() => {
@@ -622,9 +567,6 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
             }
             if (collapseTimeoutRef.current !== null) {
                 window.clearTimeout(collapseTimeoutRef.current);
-            }
-            if (touchRevealTimerRef.current !== null) {
-                window.clearTimeout(touchRevealTimerRef.current);
             }
         };
     }, []);
