@@ -230,7 +230,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
 
             <span
                 ref={timeRef}
-                className={`text-[10px] font-mono font-medium opacity-60 w-8 text-right text-[var(--folium-progress-text)] ${isLine ? 'hidden' : ''}`}
+                className={`text-[10px] font-mono font-medium opacity-60 w-8 min-w-max shrink-0 text-right text-[var(--folium-progress-text)] ${isLine ? 'hidden' : ''}`}
                 data-folium-part="progress.time"
             >
                 00:00
@@ -286,7 +286,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
             </div>
 
             <span
-                className={`text-[10px] font-mono font-medium opacity-60 w-8 text-[var(--folium-progress-text)] ${isLine ? 'hidden' : ''}`}
+                className={`text-[10px] font-mono font-medium opacity-60 w-8 min-w-max shrink-0 text-[var(--folium-progress-text)] ${isLine ? 'hidden' : ''}`}
                 data-folium-part="progress.duration"
             >
                 {formatTime(duration)}

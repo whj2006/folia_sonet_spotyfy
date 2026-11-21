@@ -5,7 +5,8 @@
 
 :root {
     /* 右下角按钮离窗口右边的距离：pr-4，md 起 pr-8。 */
-    --dock-edge-pad: 16px;
+    --dock-edge-pad: 1rem;
+    --dock-capsule-gutter: 0.75rem;
     /* 墙工具按钮的底距：sm 以下 16，sm 起 24（WallToolsButton 的 usePlayerBottomBarBottomPx 参数）。 */
     --dock-wall-tools-base: 16px;
     /* 墙工具按钮离右边：640 及以下 16，以上 24（WallToolsButton.css 的 .lattice-tools）。 */
@@ -24,24 +25,38 @@
 }
 
 @media (min-width: 768px) {
-    :root { --dock-edge-pad: 32px; }
+    :root { --dock-edge-pad: 2rem; }
 }
 
 :root[data-bottom-layout='compact'] {
-    /* 紧凑胶囊右边到窗口右边：胶囊居中，两侧至少 12，最宽 520 再加模组的加宽量。 */
-    --dock-capsule-right: max(12px, calc((100vw - 520px - var(--folium-player-bar-extra, 0px)) / 2));
+    /* 胶囊居中，外盒限宽 544px，内边距跟随手机的字号缩放。 */
+    --dock-capsule-outer-inset: max(0px, (100vw - 544px - var(--folium-player-bar-extra, 0px)) / 2);
+    --dock-capsule-right: calc(var(--dock-capsule-outer-inset) + var(--dock-capsule-gutter));
+}
+
+:root[data-runtime='capacitor-android'][data-bottom-layout='compact'] {
+    /* 横屏的侧面安全区也由胶囊和按钮一起让开。 */
+    --dock-player-side-inset: max(0px, max(var(--folia-safe-area-left, 0px), var(--folia-safe-area-right, 0px)) - var(--dock-capsule-outer-inset));
 }
 
 .dock-companion {
     transition: translate 480ms var(--dock-ease), scale 480ms var(--dock-ease);
 }
 
-/* 面板按钮：48 的圆缩成 40，右边贴胶囊右内边 8，竖直居中在 56 高的胶囊里（中心离底 16 + 28 = 44；原来是 32 + 24）。
-   缩放的原点是按钮自己的中心，所以平移只管中心：中心离右边从 edge-pad + 24 挪到 capsule-right + 8 + 20。 */
+/* 面板按钮缩为 2.5rem，越过 1px 边框后和胶囊里的内边距、中线对齐。 */
 .dock-companion--panel.is-docked {
-    translate: calc(var(--dock-edge-pad) - var(--dock-capsule-right) - 4px) 12px;
+    translate: calc(var(--dock-edge-pad) - var(--dock-capsule-right) - 0.25rem - 1px) calc(var(--dock-panel-base-offset) - 0.25rem - 1px);
     scale: 0.8333;
-    transform-origin: calc(100% - var(--dock-edge-pad) - 24px) 50%;
+    transform-origin: calc(100% - var(--dock-edge-pad) - 1.5rem) 50%;
+    pointer-events: none;
+}
+
+.dock-companion--panel.is-docked button {
+    pointer-events: auto;
+}
+
+html[data-runtime='capacitor-android'] .dock-companion--panel.is-docked {
+    margin-right: var(--dock-player-side-inset, 0px);
 }
 
 /* 墙工具按钮的 dock（WallToolsDock）平时是 z-10，在进度条胶囊（z-60）下面；挂到胶囊上时提到胶囊上面一层，

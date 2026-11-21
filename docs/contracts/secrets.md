@@ -45,6 +45,7 @@
 ### 2.3 安卓原生
 
 - 有加密的：YouTube Music 会话用 Android Keystore 里应用专属的 AES-GCM 密钥加密，密文写 `getNoBackupFilesDir()`（不进云备份），密钥不出应用；解不开就整份丢弃、让用户重登（`android/app/src/main/java/top/izuna/foliamajor/YtmSessionStore.java:23-35,58-77,97-147`）。
+- Spotify 使用独立的 Android Keystore 密钥加密 Client ID 和刷新令牌，密文也放在 `noBackupFilesDir`。访问令牌保留在内存里，重新打开应用时续期，退出账号时清除密文（`android/app/src/main/java/top/izuna/foliamajor/SpotifySessionStore.kt`）。
 - 没有加密层的：汽水协议层把持久化数据写进应用私有 `SharedPreferences`（`folia_qishui`，MODE_PRIVATE，明文）（`android/app/src/main/java/top/izuna/foliamajor/QishuiSignHost.java:69-73`）。
 - 其余平台在安卓上走 `src/nativeBridge/` 的 JS 实现，登录态落在 WebView 存储（`localStorage`/`IndexedDB`），不是原生加密存储。
 

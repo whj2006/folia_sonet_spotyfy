@@ -5,9 +5,16 @@ import { requireSpotifySong, spotifyUri } from './spotifyNormalize';
 
 // Steers the active Spotify Connect device using the public Player endpoints and follows its clock.
 
+interface ConnectDevice {
+    id?: string | null;
+    is_active?: boolean;
+    supports_volume?: boolean;
+    is_restricted?: boolean;
+}
+
 interface ConnectState {
     item?: { uri?: string; duration_ms?: number };
-    device?: { id?: string | null; supports_volume?: boolean; is_restricted?: boolean };
+    device?: ConnectDevice;
     progress_ms?: number;
     is_playing?: boolean;
 }
@@ -15,7 +22,7 @@ interface ConnectState {
 interface PlayerSample {
     readAt: number;
     newState: ConnectState | null;
-    previous: PlayerSample['newState'];
+    previous: Pick<PlayerSample, 'readAt' | 'newState'> | null;
 }
 
 const READ_INTERVAL_MS = 2000;
@@ -25,17 +32,23 @@ let starting: { uri: string; until: number; positionMs: number } | null = null;
 let nextReadAt = 0;
 let revision = 0;
 let rateLimit: OnlineProviderError | null = null;
-let controlledDevice: ConnectState['device'] | null = null;
+let controlledDevice: ConnectDevice | null = null;
+let lastDevice: ConnectDevice | null = null;
 let commandQueue: Promise<void> = Promise.resolve();
 let desiredVolume: number | null = null;
 
-export const resetSpotifyConnectPlayback = (): void => {
+const resetTrack = (): void => {
     revision += 1;
     sample = null;
     starting = null;
     nextReadAt = 0;
     rateLimit = null;
     controlledDevice = null;
+};
+
+export const resetSpotifyConnectPlayback = (): void => {
+    resetTrack();
+    lastDevice = null;
     desiredVolume = null;
 };
 
@@ -57,7 +70,8 @@ const readStatus = async (): Promise<PlayerSample> => {
         }
         throw error;
     }
-    const answer = { readAt: Date.now(), newState, previous: sample?.newState ?? null };
+    const previous = sample && { readAt: sample.readAt, newState: sample.newState };
+    const answer = { readAt: Date.now(), newState, previous };
     if (revision === currentRevision) {
         sample = answer;
         rateLimit = null;
@@ -97,8 +111,41 @@ const enqueueCommand = (execute: () => Promise<void>): Promise<void> => {
 const positionOf = (seconds: number): number => Math.max(0, Math.round(seconds * 1000));
 const volumePath = (percent: number): string => `/volume?volume_percent=${percent}`;
 
+const findIdleDevice = async (): Promise<ConnectDevice | null> => {
+    const result = await requestSpotifyAndroidPlayer<{ devices?: ConnectDevice[] }>('/devices');
+    const devices = result?.devices ?? [];
+    const available = devices.filter(device => !device.is_restricted && (device.id || device.is_active));
+    const active = available.find(device => device.is_active);
+    if (active) return active;
+    if (lastDevice?.id) {
+        return available.find(device => device.id === lastDevice?.id) ?? (devices.length === 0 ? lastDevice : null);
+    }
+    return available.length === 1 ? available[0] : null;
+};
+
+const endedDuration = (uri: string, { newState, previous, readAt }: PlayerSample): number => {
+    const earlier = previous?.newState;
+    const duration = earlier?.item?.duration_ms ?? 0;
+    if (!previous || !earlier?.is_playing || earlier.item?.uri !== uri || duration <= 0) return 0;
+    if (newState?.device && newState.device.id !== earlier.device?.id) return 0;
+    const remaining = duration - (earlier.progress_ms ?? 0);
+    const elapsed = readAt - previous.readAt;
+    // Spotify can go idle or reset the final song to position zero as soon as it finishes.
+    if (elapsed + 500 < remaining) return 0;
+    if (newState?.item?.uri !== uri) {
+        if (!newState?.item?.uri) return duration;
+        // A different song can also be a manual choice in Spotify, especially after a polling gap.
+        const sinceEnd = elapsed - remaining;
+        const newPosition = newState.progress_ms;
+        const nearEnd = remaining <= 2 * READ_INTERVAL_MS + 500 && sinceEnd >= 0 && sinceEnd <= READ_INTERVAL_MS + 500;
+        return nearEnd && typeof newPosition === 'number' && newPosition <= sinceEnd + 750 ? duration : 0;
+    }
+    const position = newState.progress_ms ?? 0;
+    return !newState.is_playing && (position < 1000 || position >= duration - 500) ? duration : 0;
+};
+
 const statusForTrack = (uri: string, reading: PlayerSample): ProviderExternalPlaybackStatus => {
-    const { newState: state, previous, readAt } = reading;
+    const { newState: state, readAt } = reading;
     const now = Date.now();
     if (starting?.uri === uri && (state?.item?.uri !== uri || state.is_playing !== true)) {
         if (now >= starting.until) {
@@ -117,16 +164,16 @@ const statusForTrack = (uri: string, reading: PlayerSample): ProviderExternalPla
         // Follow the same track when the listener transfers it in Spotify.
         controlledDevice = active;
     }
+    if (active?.id && !active.is_restricted && state?.item?.uri === uri) lastDevice = active;
+
+    const ended = endedDuration(uri, reading);
+    if (ended > 0) {
+        return { mediaId: uri, positionMs: ended, durationMs: ended, isPlaying: false, ended: true };
+    }
 
     const durationMs = state?.item?.duration_ms ?? 0;
     const isPlaying = state?.is_playing === true;
     const positionMs = (state?.progress_ms ?? 0) + (isPlaying ? Math.max(0, now - readAt) : 0);
-    const earlierDuration = previous?.item?.duration_ms ?? 0;
-    const reachedEnd = previous?.item?.uri === uri && previous.is_playing === true && earlierDuration > 0
-        && (previous.progress_ms ?? 0) >= earlierDuration - READ_INTERVAL_MS - 500;
-    if (reachedEnd && (state?.item?.uri !== uri || (!isPlaying && positionMs < 1000))) {
-        return { mediaId: uri, positionMs: earlierDuration, durationMs: earlierDuration, isPlaying: false, ended: true };
-    }
     if (state?.item?.uri && state.item.uri !== uri) {
         // The official app may play music selected outside Folia. Leave that playback alone.
         controlledDevice = null;
@@ -139,15 +186,17 @@ export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
     async play(song, startSec) {
         const uri = spotifyUri('track', requireSpotifySong(song));
         const positionMs = positionOf(startSec);
-        const volumeBeforeStart = desiredVolume;
-        resetSpotifyConnectPlayback();
-        desiredVolume = volumeBeforeStart;
+        resetTrack();
         const currentRevision = revision;
         await enqueueCommand(async () => {
-            const active = (await readStatus()).newState?.device;
+            const current = (await readStatus()).newState?.device;
+            if (revision !== currentRevision) return;
+            const active = current ?? await findIdleDevice();
             if (revision !== currentRevision) return;
             if (active?.is_restricted) throw new OnlineProviderError('not-playable', 'The active device does not support Spotify Connect control', 'spotify', 'connect-forbidden');
             controlledDevice = active ?? null;
+            // Keep the selected device even when another Next overtakes the in-flight start.
+            if (active?.id) lastDevice = active;
             const requestedVolume = desiredVolume;
             if (active && requestedVolume === 0 && active.supports_volume === false) {
                 throw new OnlineProviderError('not-playable', 'Spotify cannot mute the active device', 'spotify', 'connect-forbidden');
@@ -162,16 +211,28 @@ export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
             }
             if (revision !== currentRevision) return;
             await writePlayer('/play', { uris: [uri], position_ms: positionMs });
-            if (revision === currentRevision) starting = { uri, positionMs, until: Date.now() + START_WINDOW_MS };
+            if (revision !== currentRevision) return;
+            starting = { uri, positionMs, until: Date.now() + START_WINDOW_MS };
         });
     },
     pause: () => enqueueCommand(async () => {
         if (!controlledDevice) return;
+        const currentRevision = revision;
         await writePlayer('/pause');
+        if (revision !== currentRevision) return;
         starting = null;
+        sample = null;
     }),
     resume: () => enqueueCommand(() => writePlayer('/play')),
-    seek: seconds => enqueueCommand(() => writePlayer(`/seek?position_ms=${positionOf(seconds)}`)),
+    seek: seconds => enqueueCommand(async () => {
+        const currentRevision = revision;
+        const positionMs = positionOf(seconds);
+        const state = starting ? null : sample?.newState;
+        await writePlayer(`/seek?position_ms=${positionMs}`);
+        if (revision !== currentRevision) return;
+        // A seek to the last instant may finish before Spotify returns another playing sample.
+        sample = state?.is_playing ? { readAt: Date.now(), newState: { ...state, progress_ms: positionMs }, previous: null } : null;
+    }),
     setVolume(volume) {
         const percent = Math.round(Math.min(1, Math.max(0, volume)) * 100);
         desiredVolume = percent;

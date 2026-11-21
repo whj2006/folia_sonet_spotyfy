@@ -1,5 +1,6 @@
 import type { OnlineExternalPlaybackProvider, ProviderExternalPlaybackStatus } from '../../../types/onlineMusic';
 import { OnlineProviderError } from '../../../types/onlineMusic';
+import { isAndroidAppShell } from '../../../platform/runtime';
 import { createProviderSongMetadata } from '../../../utils/songMetadata';
 import { getSpotifyTransportAvailability, requestSpotify } from './spotifyTransport';
 import { requireSpotifySong, spotifyUri } from './spotifyNormalize';
@@ -41,7 +42,7 @@ const keep = (answer: SpotifyWirePlaybackMode): SpotifyWirePlaybackMode => {
 
 /** Reads the way Spotify plays from the desktop side; resolves to null where it cannot be asked. */
 export const readSpotifyPlaybackMode = (): Promise<SpotifyWirePlaybackMode | null> => {
-    if (!getSpotifyTransportAvailability().configured) return Promise.resolve(null);
+    if (isAndroidAppShell() || !getSpotifyTransportAvailability().configured) return Promise.resolve(null);
     if (!reading) {
         const asked = Promise.resolve()
             .then(() => requestSpotify<SpotifyWirePlaybackMode>('playback_mode'))

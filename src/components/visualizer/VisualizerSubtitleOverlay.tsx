@@ -196,6 +196,7 @@ const VisualizerSubtitleOverlay: React.FC<VisualizerSubtitleOverlayProps> = ({
                     // 不要改回 transform：这一层下面压着 blur 辉光，多一个合成层就会变色。
                     // 视频（MV / 自定义背景）激活时改钉固定线：不跟底栏基线抬升，永远在画面之外。
                     style={{ bottom: injectedActive ? 64 : subtitleBottomPx }}
+                    data-folia-safe-bottom={isPlayerPageTree && !injectedActive ? 'shift' : undefined}
                     className="absolute left-0 right-0 text-center space-y-2 px-4 z-20 pointer-events-none"
                 >
                     {rows.length > 0 ? (

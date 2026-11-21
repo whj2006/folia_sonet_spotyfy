@@ -1,5 +1,6 @@
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import type { ProviderAvailability, ProviderErrorCode } from '../../../types/onlineMusic';
+import { isAndroidAppShell } from '../../../platform/runtime';
 import { createNativeFetch } from '../../nativeHttpFetch';
 import { isSpotifyNativeAvailable } from './spotifyNative';
 import { runSpotifyInPage } from './spotifyInPageRuntime';
@@ -55,13 +56,21 @@ export const getSpotifyTransportAvailability = (): ProviderAvailability => {
     if (typeof window !== 'undefined' && typeof window.electron?.spotifyRequest === 'function') {
         return { configured: true };
     }
-    if (isSpotifyNativeAvailable()) return { configured: true };
+    // The WebView can mount before Capacitor publishes its plugin list. That is not a logout.
+    if (isSpotifyNativeAvailable() || isAndroidAppShell()) return { configured: true };
     return { configured: false, reason: 'runtime-unavailable' };
 };
 
 export async function requestSpotify<T = unknown>(operation: SpotifyOperation, params: SpotifyParams = {}): Promise<T> {
     // 安卓：协议层就在本页里，直接调。
-    if (isSpotifyNativeAvailable()) return (await runSpotifyInPage(operation, params)) as T;
+    if (isSpotifyNativeAvailable() || isAndroidAppShell()) {
+        const deadline = Date.now() + 20_000;
+        while (!isSpotifyNativeAvailable()) {
+            if (Date.now() >= deadline) throw new OnlineProviderError('unavailable', 'Spotify Android bridge is not ready', 'spotify');
+            await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        return (await runSpotifyInPage(operation, params)) as T;
+    }
     if (!getSpotifyTransportAvailability().configured) {
         throw new OnlineProviderError('unavailable', 'Spotify requires the desktop app', 'spotify');
     }

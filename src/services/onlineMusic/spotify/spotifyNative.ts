@@ -3,14 +3,15 @@ import { isCapacitorAndroid } from '../../../platform/runtime';
 
 // src/services/onlineMusic/spotify/spotifyNative.ts
 //
-// Spotify 在安卓上唯一要用到原生的地方：OAuth（FoliaSpotify）。
+// Spotify 在安卓上的 OAuth 与授权存储（FoliaSpotify）。
 //
-// 两件 WebView 做不了的事：
+// 由原生桥完成：
 //
 //  · **收 OAuth 回调** —— 桌面端是在 Node 里起 `http://127.0.0.1:5588` 等 Spotify 把浏览器
 //    送回来（见 electron/spotify/signIn.cjs）。安卓 WebView 起不了服务器，所以由 Java 起。
 //    用户在自己的 Spotify 应用登记 `http://127.0.0.1:5588/login`。
 //  · **换 token** —— `accounts.spotify.com/api/token` 从 WebView 里调会撞 CORS。
+//  · **存 refresh token** —— 用 Android Keystore 加密，重开应用后可以续期。
 //
 // 拿到 access token 之后，取数据（搜索 / 歌单 / 专辑）走公开 Web API，在主 WebView 里
 // 直接 fetch，不再经过原生 —— 所以这里**没有任何取数代码**（见 spotifyInPageRuntime）。
@@ -29,16 +30,31 @@ export type SpotifySignInResult =
     | { ok: true; session: SpotifyNativeSession }
     | { ok: false; error: { code: string; message: string } };
 
+export type SpotifyStoredSession = { clientId: string; refreshToken: string };
+
 interface FoliaSpotifyPlugin {
     /** 开浏览器去 Spotify 同意页，回调落到本进程的 5588，换完 token 返回。 */
     signIn(options: { clientId: string }): Promise<SpotifySignInResult>;
     cancelSignIn(): Promise<void>;
     /** 用 refresh token 换一对新的。 */
     refresh(options: { clientId: string; refreshToken: string }): Promise<SpotifySignInResult>;
+    loadSession(): Promise<{ session: SpotifyStoredSession | null }>;
+    saveSession(options: SpotifyStoredSession): Promise<void>;
+    clearSession(): Promise<void>;
     status(): Promise<{ ready: boolean; reason?: string }>;
 }
 
 const FoliaSpotify = registerPlugin<FoliaSpotifyPlugin>('FoliaSpotify');
+
+export const loadSpotifyNativeSession = async (): Promise<SpotifyStoredSession | null> => (
+    isSpotifyNativeAvailable() ? (await FoliaSpotify.loadSession()).session : null
+);
+export const saveSpotifyNativeSession = (session: SpotifyStoredSession): Promise<void> => (
+    FoliaSpotify.saveSession({ clientId: session.clientId, refreshToken: session.refreshToken })
+);
+export const clearSpotifyNativeSession = (): Promise<void> => (
+    isSpotifyNativeAvailable() ? FoliaSpotify.clearSession() : Promise.resolve()
+);
 
 /**
  * 安卓上 Spotify 的登录插件在不在。

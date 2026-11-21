@@ -1,10 +1,11 @@
 import React from 'react';
 import { PANEL_SLIDE_CLAMP_PX, PANEL_SLIDE_TRACK_BASE_PX, PANEL_SLIDE_TRACK_FULL_PX, PANEL_SLIDE_TRIGGER_PX } from '../../../utils/panelSlideGesture';
-import { motion, AnimatePresence, useTransform } from 'framer-motion';
+import { motion, AnimatePresence, useTransform, type MotionStyle } from 'framer-motion';
 import { Settings2, X, Command } from 'lucide-react';
 import type { Theme } from '../../../types';
 import { usePlayerBottomBarBottomPx } from '../../../hooks/usePlayerBottomBarBottomPx';
 import { usePlayerOverlayObstacle } from '../../../hooks/usePlayerOverlayLayout';
+import { COMPACT_CAPSULE_BASE_BOTTOM_PX, PLAYER_BOTTOM_BAR_BASE_OFFSET_PX } from '../../../utils/playerBottomBarLayout';
 import { PANEL_BOTTOM_LIFT_PX } from './panelBottomBaseline';
 import { Button } from '../../ui';
 import { holdCompanionHover, releaseCompanionHover, useBottomDockStore, useIsDockCompactWithCapsule } from '../../../stores/useBottomDockStore';
@@ -375,7 +376,10 @@ const PanelHandle: React.FC<PanelHandleProps> = ({
                     // 挂上、取下只动 CSS 的 translate / scale，尺寸观察和 framer 的 onUpdate 都不会响：
                     // 平移走完再请模组的 player.layout 量一次，不然它拿到的是半路的位置。
                     onTransitionEnd={invalidateLayout}
-                    style={{ bottom: handleBottom }}
+                        style={{
+                            bottom: handleBottom,
+                            '--dock-panel-base-offset': `${PLAYER_BOTTOM_BAR_BASE_OFFSET_PX + PANEL_BOTTOM_LIFT_PX - COMPACT_CAPSULE_BASE_BOTTOM_PX}px`,
+                        } as MotionStyle}
                     className={`dock-companion dock-companion--panel ${isDocked ? 'is-docked' : ''} pointer-events-auto fixed right-0 z-[60] pr-4 md:pr-8 group w-20 flex justify-end`}
                     /*
                      * 边到边（targetSdk 36）之后，系统导航栏那条是**画在页面底下的**：

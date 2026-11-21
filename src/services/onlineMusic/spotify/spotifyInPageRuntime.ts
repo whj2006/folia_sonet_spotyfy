@@ -3,10 +3,14 @@ import type { LoginDiagnosticLine, ProviderUser } from '../../../types/onlineMus
 import { createNativeFetch } from '../../../services/nativeHttpFetch';
 import { diagnosticLine, formatDiagnosticClock } from '../login/loginDiagnosticReport';
 import {
+    clearSpotifyNativeSession,
     isSpotifyNativeAvailable,
+    loadSpotifyNativeSession,
     refreshSpotifyNativeSession,
     requestSpotifyNativeSignIn,
+    saveSpotifyNativeSession,
 } from './spotifyNative';
+import type { SpotifyStoredSession } from './spotifyNative';
 
 // src/services/onlineMusic/spotify/spotifyInPageRuntime.ts
 //
@@ -26,7 +30,7 @@ import {
 // （api.spotify.com 本来是给了 CORS 头的，但这条路与另一家共用一份实现，一并避开
 // 各家 ROM 对 WebView 网络策略的差别。）
 //
-// 原生只管 OAuth：收回调需要本地端口（5588），换 token 会撞 CORS，两件 WebView 都做不了。
+// 授权由原生桥接收、续期和加密保存，公开 Web API 的回包由本模块解释。
 
 const API = 'https://api.spotify.com/v1';
 /** 公开 API 一页最多 50 行；下游按「实际给了几行」翻页，少给只是多请求几次。 */
@@ -40,31 +44,87 @@ const UNSUPPORTED_QUERIES = new Set(['home', 'homeSection', 'browsePage', 'query
 // Android uses the separate Connect route for playback, with no direct audio URL or caching.
 const UNSUPPORTED = new Set(['audio', 'audio_kept', 'audio_keep', 'radio', 'playlist_edit', 'playlist_create']);
 
-type Session = {
-    clientId: string;
+type Session = SpotifyStoredSession & {
     accessToken: string;
-    refreshToken: string;
+    refreshTokenSaved: boolean;
     /** 过期时刻（epoch ms）。 */
     expiresAtMs: number;
 };
 
 let session: Session | null = null;
 let sessionRevision = 0;
+let sessionLoad: Promise<void> | null = null;
+let sessionWrites = Promise.resolve();
 let pendingRefresh: { session: Session; request: Promise<string> } | null = null;
 
-export const isSignedInSpotifyInPage = (): boolean => session !== null;
+const writeSession = (write: () => Promise<void>): Promise<void> => {
+    const next = sessionWrites.catch(() => undefined).then(write);
+    sessionWrites = next;
+    return next;
+};
+
+const restoreSession = (): Promise<void> => {
+    if (sessionLoad) return sessionLoad;
+    const revision = sessionRevision;
+    const request = loadSpotifyNativeSession().then(saved => {
+        if (saved && sessionRevision === revision && !session) {
+            session = { ...saved, accessToken: '', expiresAtMs: 0, refreshTokenSaved: true };
+        }
+    }).catch(() => {
+        if (sessionLoad === request) sessionLoad = null;
+        throw new OnlineProviderError('unavailable', 'Spotify authorization could not be restored', 'spotify');
+    });
+    sessionLoad = request;
+    return request;
+};
+
+const persistRefreshedSession = (current: Session): Promise<void> => writeSession(async () => {
+    if (session !== current || current.refreshTokenSaved) return;
+    try {
+        await saveSpotifyNativeSession(current);
+        current.refreshTokenSaved = true;
+    } catch {
+        // Spotify may invalidate the previous token as soon as it rotates. Keep the new token and
+        // retry the write on the next request, so a temporary storage failure cannot sign us out.
+        console.warn('[Spotify] Updated authorization could not be saved yet');
+    }
+});
 
 /** token 快过期就先续一次（提前 60 秒）。 */
 const ensureFreshToken = async (): Promise<string> => {
+    await restoreSession();
     const current = session;
     if (!current) throw new OnlineProviderError('auth-required', 'Spotify is not signed in', 'spotify');
-    if (Date.now() < current.expiresAtMs - 60_000) return current.accessToken;
+    if (Date.now() < current.expiresAtMs - 60_000) {
+        if (!current.refreshTokenSaved) await persistRefreshedSession(current);
+        if (session === current) return current.accessToken;
+        throw new OnlineProviderError('auth-required', 'Spotify sign-in changed', 'spotify');
+    }
     if (pendingRefresh?.session === current) return await pendingRefresh.request;
-    const request = refreshSpotifyNativeSession(current.clientId, current.refreshToken).then(result => {
+    const request = refreshSpotifyNativeSession(current.clientId, current.refreshToken).then(async result => {
         if (session !== current) throw new OnlineProviderError('auth-required', 'Spotify sign-in changed', 'spotify');
-        if (!result.ok) throw new OnlineProviderError(result.error.code === 'network' ? 'network' : 'auth-required', result.error.message, 'spotify', result.error.code);
+        if (!result.ok) {
+            const { code, message } = result.error;
+            if (code === 'auth-required') {
+                await writeSession(async () => {
+                    if (session !== current) return;
+                    await clearSpotifyNativeSession();
+                    if (session === current) session = null;
+                });
+            }
+            throw new OnlineProviderError(code === 'auth-required' || code === 'network' ? code : 'unavailable', message, 'spotify', code);
+        }
         const { accessToken, refreshToken, expiresInMs } = result.session;
-        session = { clientId: current.clientId, accessToken, refreshToken: refreshToken || current.refreshToken, expiresAtMs: Date.now() + expiresInMs };
+        const updated = {
+            ...current,
+            accessToken,
+            refreshToken: refreshToken || current.refreshToken,
+            expiresAtMs: Date.now() + expiresInMs,
+            refreshTokenSaved: current.refreshTokenSaved && (!refreshToken || refreshToken === current.refreshToken),
+        };
+        session = updated;
+        if (!updated.refreshTokenSaved) await persistRefreshedSession(updated);
+        if (session !== updated) throw new OnlineProviderError('auth-required', 'Spotify sign-in changed', 'spotify');
         return accessToken;
     }).finally(() => {
         if (pendingRefresh?.request === request) pendingRefresh = null;
@@ -229,10 +289,12 @@ const offsetOf = (value: unknown): number => {
     return Number.isFinite(offset) && offset > 0 ? Math.round(offset) : 0;
 };
 
-export const signOutSpotifyInPage = (): void => {
+const signOutSpotifyInPage = async (): Promise<void> => {
     sessionRevision += 1;
     session = null;
     pendingMe = null;
+    sessionLoad = Promise.resolve();
+    await writeSession(clearSpotifyNativeSession);
 };
 
 /*
@@ -318,6 +380,7 @@ const readMe = async (): Promise<any> => {
  * 重试几次 —— 只有重试用完还不行才真的抛出去。
  */
 const readSignedInUser = async (): Promise<ProviderUser | null> => {
+    await restoreSession();
     if (!session) {
         noteLoginStatusCheck(diagnosticLine`no session is held: the sign-in left none`);
         return null;
@@ -364,7 +427,7 @@ export const getSpotifyLoginDiagnostics = (): LoginDiagnosticLine[] => {
 export const runSpotifyInPage = async (operation: string, params: Record<string, unknown> = {}): Promise<unknown> => {
     if (operation === 'login_status') return readSignedInUser();
     if (operation === 'logout') {
-        signOutSpotifyInPage();
+        await signOutSpotifyInPage();
         return {};
     }
     /*
@@ -378,6 +441,7 @@ export const runSpotifyInPage = async (operation: string, params: Record<string,
         if (!/^[0-9a-f]{32}$/i.test(clientId)) {
             throw new OnlineProviderError('invalid-response', 'Spotify requires a valid Client ID', 'spotify');
         }
+        await restoreSession();
         const revision = ++sessionRevision;
         pendingMe = null;
         const signal = params.signal instanceof AbortSignal ? params.signal : undefined;
@@ -392,7 +456,27 @@ export const runSpotifyInPage = async (operation: string, params: Record<string,
             );
         }
         const { accessToken, refreshToken, expiresInMs } = result.session;
-        session = { clientId, accessToken, refreshToken, expiresAtMs: Date.now() + expiresInMs };
+        const signedIn = { clientId, accessToken, refreshToken, expiresAtMs: Date.now() + expiresInMs, refreshTokenSaved: true };
+        await writeSession(async () => {
+            if (signal?.aborted || sessionRevision !== revision) return;
+            try {
+                await saveSpotifyNativeSession(signedIn);
+                if (signal?.aborted || sessionRevision !== revision) {
+                    const previous = session;
+                    if (previous) {
+                        await saveSpotifyNativeSession(previous);
+                        previous.refreshTokenSaved = true;
+                    } else {
+                        await clearSpotifyNativeSession();
+                    }
+                    return;
+                }
+                session = signedIn;
+            } catch {
+                throw new OnlineProviderError('unavailable', 'Spotify authorization could not be saved', 'spotify');
+            }
+        });
+        if (session !== signedIn) throw new OnlineProviderError('auth-required', 'Spotify sign-in changed', 'spotify');
         pendingMe = null;
         return { key: `native-${Date.now()}`, expiresInMs: LOGIN_TTL_MS };
     }

@@ -36,12 +36,13 @@ import org.json.JSONObject
 /**
  * Spotify 登录的原生桥（FoliaSpotify）。
  *
- * 只做两件 WebView 做不了的事：
+ * 处理 WebView 做不了的事：
  *
  *  · **收 OAuth 回调** —— 桌面端是在 Node 里起 `http://127.0.0.1:5588` 等着 Spotify 把浏览器
  *    送回来（见 electron/spotify/signIn.cjs）。安卓 WebView 起不了服务器，所以由 Java 起。
  *    用户在自己的 Spotify 应用中登记 `http://127.0.0.1:5588/login`。
  *  · **换 token** —— `accounts.spotify.com/api/token` 从 WebView 里调会撞 CORS。
+ *  · **保存授权** —— refresh token 用 Android Keystore 加密，重启应用后可以续期。
  *
  * 拿到 access token 之后，取数据（搜索 / 歌单 / 专辑）走公开 Web API，在主 WebView 里
  * 直接 fetch，不再经过原生 —— 所以这里**没有任何取数代码**，登录之外的一切都不归它管。
@@ -283,6 +284,43 @@ class FoliaSpotifyPlugin : Plugin() {
         call.resolve()
     }
 
+    @PluginMethod
+    fun loadSession(call: PluginCall) {
+        try {
+            val result = JSObject()
+            result.put("session", SpotifySessionStore.read(context) ?: JSONObject.NULL)
+            call.resolve(result)
+        } catch (_: Exception) {
+            call.reject("Spotify session could not be loaded")
+        }
+    }
+
+    @PluginMethod
+    fun saveSession(call: PluginCall) {
+        val clientId = call.getString("clientId")
+        val refreshToken = call.getString("refreshToken")
+        if (clientId == null || !CLIENT_ID_PATTERN.matches(clientId) || refreshToken.isNullOrBlank()) {
+            call.reject("Spotify session credentials are missing")
+            return
+        }
+        try {
+            SpotifySessionStore.write(context, clientId, refreshToken)
+            call.resolve()
+        } catch (_: Exception) {
+            call.reject("Spotify session could not be saved")
+        }
+    }
+
+    @PluginMethod
+    fun clearSession(call: PluginCall) {
+        try {
+            SpotifySessionStore.clear(context)
+            call.resolve()
+        } catch (_: Exception) {
+            call.reject("Spotify session could not be cleared")
+        }
+    }
+
     /** 用 refresh token 换一对新的。 */
     @PluginMethod
     fun refresh(call: PluginCall) {
@@ -398,7 +436,8 @@ class FoliaSpotifyPlugin : Plugin() {
                         return
                     }
                     Log.w(TAG, "no token: HTTP " + response.code)
-                    call.resolve(failure("invalid-response", "Spotify did not issue a token"))
+                    val reason = if (response.code == 429 || response.code >= 500) "network" else "invalid-response"
+                    call.resolve(failure(reason, "Spotify did not issue a token"))
                     return
                 }
                 val seconds = json?.optLong("expires_in", 3600L) ?: 3600L

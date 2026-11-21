@@ -734,11 +734,14 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                 className={`absolute left-1/2 -translate-x-1/2 z-60 w-full flex justify-center pointer-events-none
                     ${isCompactWide
                         // 紧凑档：两侧各留 12，最宽 520（再加模组的加宽量）；bottomDock.css 里挂件的位置按同一组数算。
-                        ? 'max-w-[min(calc(544px_+_var(--folium-player-bar-extra,0px)),100vw)] px-3'
+                        ? `max-w-[min(calc(544px_+_var(--folium-player-bar-extra,0px)),100vw)] ${currentView === 'player'
+                            ? 'px-[calc(var(--dock-capsule-gutter)+var(--dock-player-side-inset,0px))]'
+                            : 'px-[var(--dock-capsule-gutter)]'}`
                         : currentView === 'home'
                             ? 'max-w-[calc(100vw-120px)] md:max-w-[min(calc(32rem_+_var(--folium-player-bar-extra,0px)),calc(100vw-120px))]'
                             : 'max-w-[min(calc(32rem_+_var(--folium-player-bar-extra,0px)),100vw)] px-4'}`}
                 style={{ bottom: bottomBarBottomPx }}
+                data-folia-safe-bottom={currentView === 'player' ? 'shift' : undefined}
                 onUpdate={invalidateLayout}
             >
             {/* 收起/放回的位移层：位移走 CSS 过渡（合成线程），和 framer 那层分开，样式见

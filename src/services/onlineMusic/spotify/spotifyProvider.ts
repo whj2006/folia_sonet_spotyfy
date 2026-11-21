@@ -1,5 +1,6 @@
 import type { UnifiedSong } from '../../../types';
 import type { LoginMethod, OnlineMusicProvider, ProviderUser, LoginState } from '../../../types/onlineMusic';
+import { isAndroidAppShell } from '../../../platform/runtime';
 import { createProviderSongMetadata } from '../../../utils/songMetadata';
 import { parseLyricsByFormat } from '../../../utils/lyrics/parserCore';
 import { formatLrcTimestamp } from '../../../utils/lyrics/lrcTimestamp';
@@ -189,14 +190,14 @@ export const spotifyProvider: OnlineMusicProvider = {
         },
     },
     auth: {
-        getLoginForm: () => isSpotifyNativeAvailable() ? {
+        getLoginForm: () => isAndroidAppShell() ? {
             fields: [{ key: 'clientId', type: 'text', labelKey: 'home.loginSpotifyAndroidClient', required: true }],
             submitLabelKey: 'home.loginSpotifyAndroidSubmit',
             noteKey: 'home.loginSpotifyAndroidNote',
             errorKeys: { 'invalid-response': 'home.loginSpotifyAndroidInvalidClient', 'auth-required': 'home.loginSpotifyAndroidDenied' },
         } : null,
         async submitLoginForm(values, signal) {
-            if (!isSpotifyNativeAvailable()) return;
+            if (!isAndroidAppShell()) return;
             await requestSpotify('login_start', { clientId: values.clientId, signal });
             clearSpotifyCatalogCache();
             resetSpotifyConnectPlayback();
@@ -260,7 +261,7 @@ export const spotifyProvider: OnlineMusicProvider = {
         getLoginTtlMs: () => (activeLogin?.expiresInMs || DEFAULT_LOGIN_TTL_MS) + LOGIN_SETTLE_MS,
         // After a sign-in: the way picked was kept with it; whether it can play is checked here.
         checkAfterLogin: checkSpotifyAfterLogin,
-        getSetup: () => isSpotifyNativeAvailable() ? Promise.resolve({
+        getSetup: () => isAndroidAppShell() ? Promise.resolve({
             titleKey: 'home.loginTitleSpotify', noteKey: 'home.loginSpotifyAndroidNote', steps: [], complete: true,
         }) : getSpotifySetup(),
         runSetupAction: runSpotifySetupAction,
