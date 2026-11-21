@@ -7,6 +7,7 @@ import { createExternalClock } from './externalClock';
 import { setExternalRouteMedia } from '../hifi/hifiMediaShim';
 import { leaveHifiRoute } from '../hifi/hifiRouteGuard';
 import { MediaShim } from '../mediaShim';
+import { hasBeforePlayHook } from '../hostExtensionHooks';
 import { omni } from './omni';
 import { externalQueueSuccessors } from './externalQueue';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
@@ -44,7 +45,7 @@ const HANDOVER_RECLAIM_MS = 10_000;
 
 export type ExternalPlaybackEvent =
     | { type: 'status' }
-    | { type: 'ended' }
+    | { type: 'ended'; song: SongResult; continuationMediaIds?: readonly string[] }
     | { type: 'failure'; error: unknown }
     | { type: 'foreign-track' };
 
@@ -65,6 +66,7 @@ type ExternalSession = {
     prefetchReady: boolean;
     live: boolean;
     ended: boolean;
+    continuationMediaIds?: readonly string[];
     /** Set when the player moved to a track this app did not ask for. */
     foreign: boolean;
     /** The player now belongs to the window replacing this one: answers are no longer acted on. */
@@ -180,14 +182,21 @@ const refreshPreparedQueue = () => {
     const current = session;
     if (!current || !isExternalPlaybackReadyForPrefetch(current.song)) return;
     const state = usePlaybackStore.getState();
-    const next = externalQueueSuccessors(current.song, state.playQueue, useAudioSettingsStore.getState().loopMode, state.isFmMode, omni.canPlaySong);
+    const next = hasBeforePlayHook()
+        ? []
+        : externalQueueSuccessors(current.song, state.playQueue, useAudioSettingsStore.getState().loopMode, state.isFmMode, omni.canPlaySong);
     const key = JSON.stringify(next.map(getPlaybackSongKey));
     if (current.preparedQueueKey === key) return;
     current.preparedQueueKey = key;
-    void omni.prepareExternalPlaybackQueue(current.song, next).catch(error => {
+    const clearPreparation = () => {
+        if (session === current && current.preparedQueueKey === key) current.preparedQueueKey = '';
+    };
+    void omni.prepareExternalPlaybackQueue(current.song, next).then(result => {
+        if (result === 'deferred') clearPreparation();
+    }, error => {
         // A newer song dropped this queued preparation: nothing went wrong.
         if (session !== current) return;
-        if (current.preparedQueueKey === key) current.preparedQueueKey = '';
+        clearPreparation();
         console.warn('[ExternalPlayback] Could not prepare the next songs', error);
     });
 };
@@ -284,7 +293,7 @@ function syncExternalRepeatOne(): void {
     });
 }
 
-const markEnded = (positionSec: number) => {
+const markEnded = (positionSec: number, continuationMediaIds?: readonly string[]) => {
     if (!session || session.ended) return;
     if (loopsCurrentTrack()) {
         replayEndedTrack(session);
@@ -292,10 +301,11 @@ const markEnded = (positionSec: number) => {
     }
     session.ended = true;
     session.playing = false;
+    const song = session.song;
     syncClock(positionSec, true, performance.now(), false);
     externalMediaShim.markEnded();
     setPlayerState(PlayerState.PAUSED);
-    emit({ type: 'ended' });
+    emit({ type: 'ended', song, continuationMediaIds });
     emit({ type: 'status' });
 };
 
@@ -343,7 +353,10 @@ const applyStatus = (status: ProviderExternalPlaybackStatus, sampledAtMs: number
         current.clock.sync({ positionSec, paused: current.live || !status.isPlaying, holdBackward: false });
         current.playing = status.isPlaying;
         current.seeking = status.seeking === true;
-        if (status.ended || (status.isPlaying === false && atEnd)) current.ended = true;
+        if (status.ended || (status.isPlaying === false && atEnd)) {
+            current.ended = true;
+            current.continuationMediaIds = status.continuationMediaIds;
+        }
         return;
     }
     // An accepted start that is still buffering is loading, not a pause of the listener's.
@@ -387,7 +400,7 @@ const applyStatus = (status: ProviderExternalPlaybackStatus, sampledAtMs: number
     }
     current.seeking = status.seeking === true;
     if (status.ended || (current.playing && !status.isPlaying && atEnd)) {
-        markEnded(durationSec ?? positionSec);
+        markEnded(durationSec ?? positionSec, status.continuationMediaIds);
         return;
     }
     if (status.isPlaying) {
@@ -507,7 +520,7 @@ export function previewExternalPlaybackVolume(volume: number): void {
 const playsInSamePlayer = (a: SongResult, b: SongResult) => getOnlineProviderIdForSong(a) === getOnlineProviderIdForSong(b);
 
 /** Starts a track in the external player and puts the app on that route. */
-export async function beginExternalPlayback(song: SongResult, startSec = 0): Promise<void> {
+export async function beginExternalPlayback(song: SongResult, startSec = 0, queue?: { songs: SongResult[]; isFm: boolean }): Promise<void> {
     if (isExternalRoute()) {
         // Already on the route: within the same player replacing the track is one call, and the old
         // clock must not speak for the new song while it does. A song of another provider starts in
@@ -544,7 +557,11 @@ export async function beginExternalPlayback(song: SongResult, startSec = 0): Pro
     appliedRepeatOne = null;
     syncExternalRepeatOne();
     try {
-        await omni.playSongExternally(song, Math.max(0, startSec));
+        const upcoming = queue && !hasBeforePlayHook()
+            ? externalQueueSuccessors(song, queue.songs, useAudioSettingsStore.getState().loopMode, queue.isFm, next => omni.canPlaySong(next))
+            : [];
+        if (upcoming.length > 0) await omni.playSongExternally(song, Math.max(0, startSec), upcoming);
+        else await omni.playSongExternally(song, Math.max(0, startSec));
     } catch (error) {
         if (session?.attempt === attempt) {
             stopExternalPlayback('the player refused the song');
@@ -747,7 +764,7 @@ export function announceExternalPlayback(): void {
     if (current.ended) {
         // A completed sample before announcement still has to notify the queue exactly once.
         current.ended = false;
-        markEnded(current.clock.read());
+        markEnded(current.clock.read(), current.continuationMediaIds);
         return;
     }
     // Only an answer from the player itself says it is playing. Without one the transport stays in

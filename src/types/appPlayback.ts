@@ -59,6 +59,10 @@ export type NextTrackOptions = PlaybackNavigationOptions & {
      * queueEnd); a skip after a failure or an audio error that finds no next track stops without it.
      */
     playedToEnd?: boolean;
+    /** External completion can arrive before the song and queue changes have rendered. */
+    externalEndedSong?: SongResult;
+    /** Prepared external tracks already reached by the provider, in queue order. */
+    continuationMediaIds?: readonly string[];
     /**
      * The track to step from, when it is deliberately NOT the one the listener can see.
      *

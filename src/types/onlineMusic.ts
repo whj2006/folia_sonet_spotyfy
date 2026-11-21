@@ -594,6 +594,8 @@ export interface ProviderExternalPlaybackStatus {
     durationMs: number;
     /** The player's own state says the track ran out. */
     ended: boolean;
+    /** Ordered prefix of the prepared queue, ending at the successor the player has loaded. */
+    continuationMediaIds?: readonly string[];
     /** An intentional player-side seek, so small backward jumps must not be smoothed away. */
     seeking?: boolean;
     /** The player accepted a start/resume and is still buffering; this is not a user pause. */
@@ -608,12 +610,12 @@ export interface ProviderExternalPlaybackStatus {
 export interface OnlineExternalPlaybackProvider {
     /** False only for songs this external route already knows it cannot start; no network reads. */
     canPlay?(song: SongResult): boolean;
-    /** Prepare a bounded successor queue without interrupting the current song. */
-    prepareNext?(song: SongResult, upcoming: SongResult[]): Promise<void>;
+    /** Prepare a bounded successor queue without interrupting the current song. Defer while paused. */
+    prepareNext?(song: SongResult, upcoming: SongResult[]): Promise<'deferred' | undefined>;
     /** Whether a handoff can reuse an already prepared successor (not a guarantee of buffered audio). */
     isPrepared?(song: SongResult): boolean;
-    /** Starts `song` in the player at `startSec`, replacing whatever it played; resolves once started. */
-    play(song: SongResult, startSec: number): Promise<void>;
+    /** Starts `song` in the player at `startSec`, with optional contiguous successors it can preload. */
+    play(song: SongResult, startSec: number, upcoming?: SongResult[]): Promise<void>;
     /**
      * The player already has `song` loaded (started by a window of this app that is gone): take it
      * as this provider's current playback without starting it, so successors can be prepared for it.
@@ -634,7 +636,7 @@ export interface OnlineExternalPlaybackProvider {
     /** The player's state now, from no cache. */
     getStatus(song: SongResult): Promise<ProviderExternalPlaybackStatus>;
     /** Whether the player's loaded track is `song` (the id in `status` may be a playback id). */
-    isStatusForSong(song: SongResult, status: ProviderExternalPlaybackStatus): boolean;
+    isStatusForSong(song: SongResult, status: Pick<ProviderExternalPlaybackStatus, 'mediaId'>): boolean;
 }
 
 /** An alternate title and artist that belong to the same song. */

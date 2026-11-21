@@ -251,7 +251,7 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
                     return handoffId === id || Boolean(playback?.hasPlayed && playback.nativeNextId === id);
                 } catch { return false; }
             },
-            async prepareNext(song, upcoming) {
+            async prepareNext(song, upcoming): Promise<undefined> {
                 if (appleMusicLiveStationId(song)) return;
                 const attempt = playback;
                 if (!attempt || attempt.catalogId !== appleMusicPlaybackSongId(song)) return;

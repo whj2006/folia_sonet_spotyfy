@@ -64,6 +64,10 @@
 | 上报 | 只有声明了 `playbackReports` 且 `canReport` 认可这首歌才报；单位是「真正渲染的秒数」，不是进度条位置 | `types:478-499`、`omni.ts:1051-1064` |
 | 平台自留缓存 | 平台可以管自己的音频缓存（Spotify 那类加密文件）：`keepsOwnSongAudio` / `hasProviderKeptSongAudio` / `keepProviderSongAudio`；失败一律当「没有」 | `providerRegistry.ts:83-101` |
 
+外部播放器的 `playSongExternally(song, startSec, upcoming?)` 可以同时收到队列中紧接着的同平台歌曲。播放器已经播到其中一首时，可以在结束状态里回传 `continuationMediaIds`，列出到当前首为止的顺序。Folia 对照当前队列核实这段顺序再接管。循环、切歌或队列变动仍由 Folia 决定。
+
+如果播放器在准备后续队列时已经暂停，`prepareNext` 可以返回 `'deferred'`，由 Folia 在确认恢复播放后重试。
+
 ## 6. 歌词契约
 
 - `getLyrics(song, { userId?, extensionHooks? })` 回 `OmniLyricsResult`（`types:174-182`）：

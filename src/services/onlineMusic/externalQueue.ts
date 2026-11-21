@@ -10,6 +10,8 @@ export function externalQueueSuccessors(song: SongResult, queue: SongResult[], m
     const seen = new Set([getPlaybackSongKey(song)]);
     const result: SongResult[] = [];
     for (let count = 0; count < queue.length && result.length < 2; count++) {
+        // At the end of a shuffle Folia chooses a new order; the old first song is not its next.
+        if (mode === 'shuffle' && index === queue.length - 1) break;
         index = nextQueueIndex(queue.length, index, mode);
         const next = queue[index];
         if (!next || next.sourceRef?.kind !== 'online' || next.sourceRef.providerId !== song.sourceRef.providerId
@@ -19,4 +21,15 @@ export function externalQueueSuccessors(song: SongResult, queue: SongResult[], m
         seen.add(getPlaybackSongKey(next));
     }
     return result;
+}
+
+// A queue edit can invalidate any skipped successor, even when the last one is unchanged.
+export function matchExternalQueueContinuation(
+    expected: SongResult[],
+    mediaIds: readonly string[],
+    matches: (song: SongResult, mediaId: string) => boolean,
+): SongResult | undefined {
+    if (mediaIds.every((id, index) => expected[index] && matches(expected[index], id))) {
+        return expected[mediaIds.length - 1];
+    }
 }

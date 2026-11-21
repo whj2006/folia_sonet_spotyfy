@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SongResult } from '@/types';
 import type { ProviderExternalPlaybackStatus } from '@/types/onlineMusic';
+import { matchExternalQueueContinuation } from '@/services/onlineMusic/externalQueue';
+import { installBeforePlayHook } from '@/services/hostExtensionHooks';
 
 // test/unit/appleMusic/externalPlayback.test.ts
 // The route that follows a player outside the app: it starts the song there, follows the player's
@@ -10,7 +12,7 @@ import type { ProviderExternalPlaybackStatus } from '@/types/onlineMusic';
 const omniMock = vi.hoisted(() => ({
     canPlayExternally: vi.fn(() => true),
     canPlaySong: vi.fn(() => true),
-    prepareExternalPlaybackQueue: vi.fn(async () => {}),
+    prepareExternalPlaybackQueue: vi.fn<(song: unknown, upcoming: unknown) => Promise<'deferred' | undefined>>(async () => undefined),
     playSongExternally: vi.fn(async (_song: unknown, _startSec: number) => {}),
     pauseExternalPlayback: vi.fn(async (_song: unknown) => {}),
     resumeExternalPlayback: vi.fn(async (_song: unknown) => {}),
@@ -53,7 +55,7 @@ describe('external playback route', () => {
         engine.installExternalPlayback();
         engine.stopExternalPlayback('test reset');
         usePlaybackStore.setState({ playbackRoute: 'web', audioSrc: null, playerState: PlayerState.IDLE, duration: 0, currentSong: null });
-        omniMock.prepareExternalPlaybackQueue.mockClear();
+        omniMock.prepareExternalPlaybackQueue.mockReset().mockResolvedValue(undefined);
         omniMock.playSongExternally.mockReset().mockResolvedValue(undefined);
         omniMock.pauseExternalPlayback.mockReset().mockResolvedValue(undefined);
         omniMock.resumeExternalPlayback.mockReset().mockResolvedValue(undefined);
@@ -462,6 +464,72 @@ describe('external playback route', () => {
         await vi.advanceTimersByTimeAsync(500);
         expect(usePlaybackStore.getState().playerState).toBe(PlayerState.PLAYING);
         expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+    });
+
+    it('hands contiguous same-provider successors from the intended queue to the player before the first start', async () => {
+        const next: SongResult = { ...song, id: '456', sourceRef: { kind: 'online', providerId: 'appleMusic', mediaId: '456' } };
+        const other: SongResult = { ...song, id: '789', sourceRef: { kind: 'online', providerId: 'spotify', mediaId: '789' } };
+        usePlaybackStore.setState({ playQueue: [other] });
+        await engine.beginExternalPlayback(song, 0, { songs: [song, next, other], isFm: false });
+        expect(omniMock.playSongExternally).toHaveBeenCalledExactlyOnceWith(song, 0, [next]);
+    });
+
+    it('keeps future tracks in Folia when a before-play hook can decide what may play', async () => {
+        const next: SongResult = { ...song, id: '456', sourceRef: { kind: 'online', providerId: 'appleMusic', mediaId: '456' } };
+        const queue = [song, next];
+        installBeforePlayHook(() => null);
+        try {
+            usePlaybackStore.setState({ playQueue: queue });
+            await engine.beginExternalPlayback(song, 0, { songs: queue, isFm: false });
+            expect(omniMock.playSongExternally).toHaveBeenCalledExactlyOnceWith(song, 0);
+            engine.announceExternalPlayback();
+            omniMock.getExternalPlaybackStatus.mockResolvedValue(status({ positionMs: 10500 }));
+            await vi.advanceTimersByTimeAsync(500);
+            expect(omniMock.prepareExternalPlaybackQueue).toHaveBeenCalledExactlyOnceWith(song, []);
+        } finally {
+            installBeforePlayHook(null);
+        }
+    });
+
+    it('retries a deferred queue edit once the external player reports progress again', async () => {
+        const next: SongResult = { ...song, id: '456', sourceRef: { kind: 'online', providerId: 'appleMusic', mediaId: '456' } };
+        usePlaybackStore.setState({ playQueue: [song, next] });
+        omniMock.prepareExternalPlaybackQueue.mockResolvedValueOnce('deferred');
+        await engine.beginExternalPlayback(song, 0);
+        engine.announceExternalPlayback();
+        await flush();
+        expect(omniMock.prepareExternalPlaybackQueue).toHaveBeenCalledExactlyOnceWith(song, [next]);
+        omniMock.getExternalPlaybackStatus.mockResolvedValue(status({ positionMs: 10500 }));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(omniMock.prepareExternalPlaybackQueue).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not preload the old first item when shuffle will pick a fresh order at the boundary', async () => {
+        const previous: SongResult = { ...song, id: '456', sourceRef: { kind: 'online', providerId: 'appleMusic', mediaId: '456' } };
+        useAudioSettingsStore.setState({ loopMode: 'shuffle' });
+        await engine.beginExternalPlayback(song, 0, { songs: [previous, song], isFm: false });
+        expect(omniMock.playSongExternally).toHaveBeenCalledExactlyOnceWith(song, 0);
+    });
+
+    it('retains the provider’s continuation through announce when it already reached a prepared song', async () => {
+        const ended = vi.fn();
+        const unsubscribe = engine.subscribeExternalPlayback(event => { if (event.type === 'ended') ended(event); });
+        omniMock.getExternalPlaybackStatus.mockResolvedValue(status({
+            isPlaying: false, ended: true, positionMs: 200000, continuationMediaIds: ['456', '789'],
+        }));
+        await engine.beginExternalPlayback(song, 0);
+        expect(ended).not.toHaveBeenCalled();
+        engine.announceExternalPlayback();
+        expect(ended).toHaveBeenCalledExactlyOnceWith({ type: 'ended', song, continuationMediaIds: ['456', '789'] });
+        unsubscribe();
+    });
+
+    it('follows an already playing successor only if the full prefix matches the current queue', () => {
+        const second = { ...song, id: '456' };
+        const third = { ...song, id: '789' };
+        const matches = (candidate: SongResult, mediaId: string) => candidate.id === mediaId;
+        expect(matchExternalQueueContinuation([second, third], ['456', '789'], matches)).toBe(third);
+        expect(matchExternalQueueContinuation([song, third], ['456', '789'], matches)).toBeUndefined();
     });
 
     it('shows a buffering start that then fails as paused, not loading', async () => {

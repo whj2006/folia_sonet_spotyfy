@@ -52,6 +52,22 @@ const playerStatus = (progress: number, playing = true, deviceId: string | null 
     progress_ms: progress, is_playing: playing,
 });
 
+const anotherTrack = (letter: string) => {
+    const id = letter.repeat(22);
+    return {
+        song: { ...song, id, sourceRef: { kind: 'online' as const, providerId: 'spotify' as const, mediaId: id } },
+        uri: `spotify:track:${id}`,
+    };
+};
+
+const playerUrl = 'https://api.spotify.com/v1/me/player';
+const transferred = { method: 'PUT', body: JSON.stringify({ device_ids: ['phone'], play: false }) };
+const waitForTransfer = async (callCount: number) => {
+    await vi.waitFor(() => expect(http).toHaveBeenCalledTimes(callCount));
+    expect(http).toHaveBeenLastCalledWith(playerUrl, expect.objectContaining(transferred));
+    await vi.advanceTimersByTimeAsync(650);
+};
+
 describe('Spotify on Android', () => {
     beforeEach(() => {
         http.mockReset();
@@ -221,12 +237,15 @@ describe('Spotify on Android', () => {
             .mockResolvedValueOnce(new Response(null, { status: 204 }))
             .mockResolvedValueOnce(new Response(null, { status: 204 }))
             .mockResolvedValueOnce(Response.json({ devices: [{ id: 'speaker' }, { id: 'phone' }] }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
             .mockResolvedValueOnce(new Response(null, { status: 204 }));
         await spotifyConnectPlayback.play(song, 0);
         expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ isPlaying: true });
         vi.setSystemTime(4100);
         expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, isPlaying: false, ended: true, positionMs: 181000 });
-        await spotifyConnectPlayback.play(next, 0);
+        const advance = spotifyConnectPlayback.play(next, 0);
+        await waitForTransfer(7);
+        await advance;
         expect(http).toHaveBeenLastCalledWith('https://api.spotify.com/v1/me/player/play?device_id=phone', expect.objectContaining({
             method: 'PUT', body: JSON.stringify({ uris: [`spotify:track:${otherId}`], position_ms: 0 }),
         }));
@@ -241,14 +260,251 @@ describe('Spotify on Android', () => {
             .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }))
             .mockResolvedValueOnce(new Response(null, { status: 204 }))
             .mockResolvedValueOnce(Response.json({ devices: [{ id: 'speaker' }, { id: 'phone' }] }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
             .mockResolvedValueOnce(new Response(null, { status: 204 }));
         const firstStart = spotifyConnectPlayback.play(song, 0);
         await vi.waitFor(() => expect(http).toHaveBeenCalledTimes(2));
         const nextStart = spotifyConnectPlayback.play(next, 0);
         answer(new Response(null, { status: 204 }));
+        await waitForTransfer(5);
         await Promise.all([firstStart, nextStart]);
         expect(http).toHaveBeenLastCalledWith('https://api.spotify.com/v1/me/player/play?device_id=phone', expect.objectContaining({
             method: 'PUT', body: JSON.stringify({ uris: [`spotify:track:${otherId}`], position_ms: 0 }),
+        }));
+    });
+
+    it('hands two songs to Spotify up front and keeps the second song playing across Folia’s transition', async () => {
+        await signInWith();
+        const next = anotherTrack('p');
+        const third = anotherTrack('q');
+        const playBody = JSON.stringify({ uris: [uri, next.uri, third.uri], position_ms: 0 });
+        http.mockResolvedValueOnce(playerStatus(2000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(169000))
+            .mockImplementation(async () => playerStatus(2100, true, 'phone', next.uri));
+        await spotifyConnectPlayback.play(song, 0, [next.song, third.song]);
+        expect(http).toHaveBeenNthCalledWith(2, `${playerUrl}/play?device_id=phone`, expect.objectContaining({ body: playBody }));
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(1500);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, ended: true });
+        vi.setSystemTime(4000);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, ended: true });
+        expect(spotifyConnectPlayback.isPrepared?.(next.song)).toBe(true);
+        await spotifyConnectPlayback.play(next.song, 0, [third.song]);
+        expect(await spotifyConnectPlayback.getStatus(next.song)).toMatchObject({ mediaId: next.uri, isPlaying: true, positionMs: 2100 });
+        expect(http.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
+    });
+
+    it('keeps the ending clock if Spotify pauses early, then drops the active item for several polls', async () => {
+        await signInWith();
+        http.mockResolvedValueOnce(playerStatus(1000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(169000))
+            .mockResolvedValueOnce(playerStatus(169500, false))
+            .mockImplementation(async () => new Response(null, { status: 204 }));
+        await spotifyConnectPlayback.play(song, 0);
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(1000);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ ended: false });
+        vi.setSystemTime(2000);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, ended: false, positionMs: 171000 });
+        vi.setSystemTime(12_100);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, ended: true, positionMs: 181000 });
+    });
+
+    it('keeps the prepared successor paused when the phone paused it at the transition', async () => {
+        await signInWith();
+        const next = anotherTrack('p');
+        http.mockResolvedValueOnce(playerStatus(1000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(180_000))
+            .mockImplementation(async () => playerStatus(500, false, 'phone', next.uri));
+        await spotifyConnectPlayback.play(song, 0, [next.song]);
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(1500);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ ended: true, continuationMediaIds: [next.uri] });
+        await spotifyConnectPlayback.play(next.song, 0);
+        expect(await spotifyConnectPlayback.getStatus(next.song)).toMatchObject({ mediaId: next.uri, isPlaying: false, positionMs: 500 });
+        expect(http.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
+    });
+
+    it('follows the third song when polling resumes after Spotify has already finished the second', async () => {
+        await signInWith();
+        const next = anotherTrack('p');
+        const third = anotherTrack('q');
+        http.mockResolvedValueOnce(playerStatus(1000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(30_000))
+            .mockImplementation(async () => playerStatus(12_000, true, 'phone', third.uri));
+        await spotifyConnectPlayback.play(song, 0, [next.song, third.song]);
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(344_000);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({
+            ended: true, continuationMediaIds: [next.uri, third.uri],
+        });
+        await spotifyConnectPlayback.play(third.song, 0);
+        expect(await spotifyConnectPlayback.getStatus(third.song)).toMatchObject({ isPlaying: true, positionMs: 12_000 });
+        expect(http.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
+    });
+
+    it('recognizes an idle end when Android suspended polling well before the end', async () => {
+        await signInWith();
+        http.mockResolvedValueOnce(playerStatus(1000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(150_000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }));
+        await spotifyConnectPlayback.play(song, 0);
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(35_000);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ ended: true, positionMs: 181_000 });
+    });
+
+    it('repairs a start acknowledged with 204 that leaves the phone idle', async () => {
+        await signInWith();
+        const next = anotherTrack('p');
+        http.mockResolvedValueOnce(playerStatus(1000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(1000));
+        await spotifyConnectPlayback.play(song, 0, [next.song]);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ starting: true });
+        vi.setSystemTime(3700);
+        const retry = spotifyConnectPlayback.getStatus(song);
+        await waitForTransfer(5);
+        await retry;
+        expect(http).toHaveBeenNthCalledWith(6, `${playerUrl}/play?device_id=phone`, expect.objectContaining({
+            body: JSON.stringify({ uris: [uri, next.uri], position_ms: 0 }),
+        }));
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, isPlaying: true });
+    });
+
+    it('does not count an already playing successor as completion before the requested song could end', async () => {
+        await signInWith();
+        const next = anotherTrack('p');
+        http.mockResolvedValueOnce(playerStatus(1000, true, 'phone', next.uri))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(1500, true, 'phone', next.uri));
+        await spotifyConnectPlayback.play(song, 172, [next.song]);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, starting: true, ended: false });
+        expect(spotifyConnectPlayback.isPrepared?.(next.song)).toBe(false);
+    });
+
+    it('reclaims a device that stops accepting commands after the status read', async () => {
+        await signInWith();
+        http.mockResolvedValueOnce(playerStatus(3000))
+            .mockResolvedValueOnce(new Response(null, { status: 404 }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }));
+        const start = spotifyConnectPlayback.play(song, 0);
+        await waitForTransfer(3);
+        await start;
+        expect(http).toHaveBeenLastCalledWith(`${playerUrl}/play?device_id=phone`, expect.objectContaining({
+            body: JSON.stringify({ uris: [uri], position_ms: 0 }),
+        }));
+    });
+
+    it('resumes a matching track that Spotify loaded but kept paused', async () => {
+        await signInWith();
+        http.mockResolvedValueOnce(playerStatus(3000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(0, false))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(600));
+        await spotifyConnectPlayback.play(song, 0);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ starting: true });
+        expect(http).toHaveBeenNthCalledWith(4, `${playerUrl}/play?device_id=phone`, expect.objectContaining({ method: 'PUT', body: undefined }));
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ isPlaying: true, positionMs: 600 });
+    });
+
+    it('restarts from Folia after the last track ended and Spotify has no active item', async () => {
+        await signInWith();
+        http.mockResolvedValueOnce(playerStatus(1000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(180000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(Response.json({ devices: [{ id: 'phone', is_active: false }] }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }));
+        await spotifyConnectPlayback.play(song, 0);
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(1200);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ ended: true });
+        const resume = spotifyConnectPlayback.resume();
+        await waitForTransfer(7);
+        await resume;
+        expect(http).toHaveBeenLastCalledWith(`${playerUrl}/play?device_id=phone`, expect.objectContaining({
+            body: JSON.stringify({ uris: [uri], position_ms: 0 }),
+        }));
+    });
+
+    it('can scrub an ended track left paused by Spotify and resume at the new position', async () => {
+        await signInWith();
+        http.mockResolvedValueOnce(playerStatus(1000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(180000))
+            .mockResolvedValueOnce(playerStatus(181000, false))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(30000, false))
+            .mockResolvedValueOnce(playerStatus(30000, false))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(30100));
+        await spotifyConnectPlayback.play(song, 0);
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(1200);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ ended: true });
+        await spotifyConnectPlayback.seek(30);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ ended: false, positionMs: 30000, isPlaying: false });
+        await spotifyConnectPlayback.resume();
+        expect(http).toHaveBeenLastCalledWith(`${playerUrl}/play?device_id=phone`, expect.objectContaining({ method: 'PUT', body: undefined }));
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ ended: false, positionMs: 30100, isPlaying: true });
+    });
+
+    it('updates the device queue after a reorder without jumping back to the beginning', async () => {
+        await signInWith();
+        const oldNext = anotherTrack('p');
+        const newNext = anotherTrack('q');
+        http.mockResolvedValueOnce(playerStatus(1000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(30_000))
+            .mockResolvedValueOnce(playerStatus(30_200, false))
+            .mockResolvedValueOnce(playerStatus(30_400))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }));
+        await spotifyConnectPlayback.play(song, 0, [oldNext.song]);
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(200);
+        await expect(spotifyConnectPlayback.prepareNext?.(song, [newNext.song])).resolves.toBe('deferred');
+        vi.setSystemTime(400);
+        await spotifyConnectPlayback.prepareNext?.(song, [newNext.song]);
+        expect(http).toHaveBeenLastCalledWith(`${playerUrl}/play?device_id=phone`, expect.objectContaining({
+            body: JSON.stringify({ uris: [uri, newNext.uri], position_ms: 30_400 }),
+        }));
+    });
+
+    it('reconciles an undo while the previous device queue update is in flight', async () => {
+        await signInWith();
+        const oldNext = anotherTrack('p');
+        const changed = anotherTrack('q');
+        let finishWrite!: (response: Response) => void;
+        http.mockResolvedValueOnce(playerStatus(1500))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(30_000))
+            .mockResolvedValueOnce(playerStatus(30_300))
+            .mockImplementationOnce(() => new Promise(resolve => { finishWrite = resolve; }))
+            .mockResolvedValueOnce(playerStatus(30_600))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }));
+        await spotifyConnectPlayback.play(song, 0, [oldNext.song]);
+        await spotifyConnectPlayback.getStatus(song);
+        const editing = spotifyConnectPlayback.prepareNext?.(song, [changed.song]);
+        await vi.waitFor(() => expect(http).toHaveBeenCalledTimes(5));
+        const undo = spotifyConnectPlayback.prepareNext?.(song, [oldNext.song]);
+        finishWrite(new Response(null, { status: 204 }));
+        await Promise.all([editing, undo]);
+        expect(http).toHaveBeenLastCalledWith(`${playerUrl}/play?device_id=phone`, expect.objectContaining({
+            body: JSON.stringify({ uris: [uri, oldNext.uri], position_ms: 30600 }),
         }));
     });
 
@@ -409,7 +665,7 @@ describe('Spotify on Android', () => {
             .mockResolvedValueOnce(other());
         await spotifyConnectPlayback.play(song, 0);
         expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ starting: true });
-        vi.setSystemTime(8100);
+        vi.setSystemTime(9000);
         await expect(spotifyConnectPlayback.getStatus(song)).rejects.toMatchObject({ cause: 'connect-start-unconfirmed' });
     });
 

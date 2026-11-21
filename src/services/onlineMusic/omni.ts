@@ -1227,12 +1227,15 @@ export const omni = {
         return canPlaySongExternally(song);
     },
 
-    async playSongExternally(song: SongResult, startSec = 0): Promise<void> {
+    async playSongExternally(song: SongResult, startSec = 0, upcoming?: SongResult[]): Promise<void> {
         const provider = providerForSong(song);
-        if (!providerSupports(provider, 'externalPlayback') || !provider.externalPlayback) {
+        const playback = provider.externalPlayback;
+        if (!providerSupports(provider, 'externalPlayback') || !playback) {
             return unsupported(provider.id, 'externalPlayback');
         }
-        await runRequest(provider, 'audio', () => provider.externalPlayback!.play(song, startSec));
+        await runRequest(provider, 'audio', () => upcoming?.length
+            ? playback.play(song, startSec, upcoming)
+            : playback.play(song, startSec));
     },
 
     // A window rebuild keeps the player sounding: the new window takes the running song over
@@ -1245,10 +1248,11 @@ export const omni = {
         return getOnlineMusicProviderForSong(song)?.externalPlayback?.isPrepared?.(song) === true;
     },
 
-    async prepareExternalPlaybackQueue(song: SongResult, upcoming: SongResult[]): Promise<void> {
+    async prepareExternalPlaybackQueue(song: SongResult, upcoming: SongResult[]): Promise<'deferred' | undefined> {
         const provider = providerForSong(song);
-        if (!provider.externalPlayback?.prepareNext) return;
-        await runRequest(provider, 'audio', () => provider.externalPlayback!.prepareNext!(song, upcoming));
+        const player = provider.externalPlayback;
+        if (!player?.prepareNext) return;
+        return await runRequest(provider, 'audio', () => player.prepareNext?.(song, upcoming) ?? Promise.resolve(undefined));
     },
 
     async pauseExternalPlayback(song: SongResult): Promise<void> {
@@ -1290,7 +1294,7 @@ export const omni = {
         return await runRequest(provider, 'audio', () => provider.externalPlayback!.getStatus(song));
     },
 
-    isExternalPlaybackStatusForSong(song: SongResult, status: ProviderExternalPlaybackStatus): boolean {
+    isExternalPlaybackStatusForSong(song: SongResult, status: Pick<ProviderExternalPlaybackStatus, 'mediaId'>): boolean {
         return getOnlineMusicProviderForSong(song)?.externalPlayback?.isStatusForSong(song, status) === true;
     },
 

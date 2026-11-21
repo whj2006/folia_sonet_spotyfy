@@ -214,11 +214,19 @@ describe('playSong and the current song (online)', () => {
         const unsubscribe = useStatusMessageStore.subscribe(state => { messages.push(state.message); });
         const { watch, queue } = mount();
         await queue.playSong(songA, [songA, songB]);
-        expect(env.externalStarts).toHaveBeenCalledWith(songA, 0);
+        expect(env.externalStarts).toHaveBeenCalledWith(songA, 0, { songs: [songA, songB], isFm: false });
         expect(watch.take().some(line => line.includes('wait audio source'))).toBe(false);
         expect(messages).not.toContainEqual(expect.objectContaining({ text: 'status.loadingSong' }));
         expect(messages).not.toContainEqual(expect.objectContaining({ text: 'status.preparingExternalPlayback' }));
         unsubscribe();
+    });
+
+    it('advances a song that ended during announcement using the queue the store just received', async () => {
+        env.external = true;
+        const { queue } = mount();
+        usePlaybackStore.setState({ currentSong: songA, playQueue: [songA, songQ] });
+        await queue.handleNextTrack({ externalEndedSong: songA, allowStopOnMissing: true, playedToEnd: true });
+        await vi.waitFor(() => expect(env.externalStarts).toHaveBeenCalledWith(songQ, 0, { songs: [songA, songQ], isFm: false }));
     });
 
 

@@ -87,6 +87,6 @@ describe('Apple Music radio', () => {
         await provider.externalPlayback!.prepareNext!(item, []);
         await provider.lyrics!.getLyrics(item);
         expect(request).not.toHaveBeenCalled();
-        expect(provider.externalPlayback!.isStatusForSong(item, { mediaId: station.id, isPlaying: true, positionMs: 0, durationMs: 0, ended: false })).toBe(true);
+        expect(provider.externalPlayback!.isStatusForSong(item, { mediaId: station.id })).toBe(true);
     });
 });

@@ -9,7 +9,8 @@ import { askPlayedSong, isSongUnavailable } from '../../../../services/onlineMus
 import { getSongResourceCacheKey } from '../../../../services/onlineMusic/resourceKeys';
 import { getPersonalFmSelection, getStationRequestOptions } from '../../../../stores/usePersonalFmModeStore';
 import { omni } from '../../../../services/onlineMusic/omni';
-import { announceExternalPlayback, beginExternalPlayback, isExternalRoute, yieldExternalPlayback } from '../../../../services/onlineMusic/externalPlayback';
+import { announceExternalPlayback, beginExternalPlayback, isExternalRoute, pauseExternalPlayback, yieldExternalPlayback } from '../../../../services/onlineMusic/externalPlayback';
+import { externalQueueSuccessors, matchExternalQueueContinuation } from '../../../../services/onlineMusic/externalQueue';
 import { getCachedSongCoverUrl, hasCachedSongAudio } from '../../../../services/onlineMusic/resourceCache';
 import { getPrefetchedData, invalidateAndRefetch, prefetchNearbySongs, refreshPrefetchAfterQueueEdit, warmupSongAudio } from '../../../../services/prefetchService';
 import { getLocalSong } from '../../../../services/db';
@@ -691,7 +692,8 @@ export function usePlaybackQueueController({
         //  · FM / automix / beforePlay 钩子的播放保持 Web 流程（它们有自己的语义）；
         //  · 原生没接住（未激活 / 队列里定位不到 / 解析失败）→ 会话级黑名单 + 回退 Web
         //    全流程，不重试不卡住。
-        if (nativePlaybackRef?.current && nativeFailedKeysRef && !isFmCall && !options.isAutomixAdvance && !hasBeforePlayHook()) {
+        if (nativePlaybackRef?.current && nativeFailedKeysRef && !omni.canPlayExternally(song)
+            && !isFmCall && !options.isAutomixAdvance && !hasBeforePlayHook()) {
             const nativeKey = getPlaybackSongKey(song);
             if (!nativeFailedKeysRef.current.has(nativeKey)) {
                 // 作废一切在途的 Web 播放 / 切歌：这一单归原生，认领走 syncTo。
@@ -1193,7 +1195,10 @@ export function usePlaybackQueueController({
                 // call, and pausing it here would race that play in the companion's queue. A song of
                 // another provider plays in another player: `beginExternalPlayback` stops the old one.
                 if (!isExternalRoute()) pauseWhatIsSounding(audioRef.current);
-                await beginExternalPlayback(song, options.startAtSec ?? 0);
+                await beginExternalPlayback(song, options.startAtSec ?? 0, {
+                    songs: queueRewritten() ? usePlaybackStore.getState().playQueue : newQueue,
+                    isFm: asFm(),
+                });
             } else {
                 // Where the platform could not be reached the load asks again by itself while this play is
                 // wanted, and says so.
@@ -1588,6 +1593,29 @@ export function usePlaybackQueueController({
 
     const handleNextTrack = useCallback(async (options?: NextTrackOptions) => {
         if (isNowPlayingStageActive) return;
+        const externalState = options?.externalEndedSong ? usePlaybackStore.getState() : null;
+        if (externalState && (!isExternalRoute() || !isSamePlaybackSong(options?.externalEndedSong, externalState.currentSong))) return;
+        // A provider can report completion as soon as the song is announced, before React renders.
+        const songAtStep = externalState?.currentSong ?? currentSong;
+        const queueAtStep = externalState?.playQueue ?? playQueue;
+        const isFmAtStep = externalState?.isFmMode ?? isFmMode;
+        const loopAtStep = externalState ? useAudioSettingsStore.getState().loopMode : loopMode;
+        const shouldNavigateToPlayer = options?.shouldNavigateToPlayer ?? shouldNavigateToPlayerOnTrackChange;
+        if (options?.continuationMediaIds && songAtStep && externalState) {
+            if (hasBeforePlayHook()) {
+                // A hook may have been enabled after the device received its queue.
+                pauseExternalPlayback();
+            } else {
+                const expected = externalQueueSuccessors(songAtStep, queueAtStep, loopAtStep, isFmAtStep, isQueueSongPlayable);
+                const target = matchExternalQueueContinuation(expected, options.continuationMediaIds,
+                    (song, mediaId) => omni.isExternalPlaybackStatusForSong(song, { mediaId }));
+                if (target) {
+                    void playSong(target, queueAtStep, isFmAtStep, { shouldNavigateToPlayer, manualQueueStep: false });
+                    return;
+                }
+            }
+        }
+
         // The FM top-up below waits for the radio: a whole-queue write during that wait has ended FM.
         const queueWritesAtStart = wholeQueueWritesSoFar();
 
@@ -1603,14 +1631,13 @@ export function usePlaybackQueueController({
         // early here left the audio element `ended` while playerState stayed PLAYING.
         // A step from a song that never became current (the skip after a first play failed, once the
         // queue was replaced whole) names it in `fromSong`, and needs no current song to step from.
-        if ((!currentSong && !options?.fromSong) || playQueue.length === 0) {
+        if ((!songAtStep && !options?.fromSong) || queueAtStep.length === 0) {
             if (options?.allowStopOnMissing) {
                 stopAtQueueEnd();
             }
             return;
         }
 
-        const shouldNavigateToPlayer = options?.shouldNavigateToPlayer ?? shouldNavigateToPlayerOnTrackChange;
         // UI callbacks may receive a click event at runtime; automatic steps identify their intent.
         const manualQueueStep = options?.manualQueueStep ?? !(options?.allowStopOnMissing
             || options?.fromSong || options?.isAutomixAdvance || options?.unavailableSkipCount !== undefined);
@@ -1619,7 +1646,7 @@ export function usePlaybackQueueController({
         // one that is finishing. Stepping from the internal one is off by a song: "next" jumps over
         // the track being blended in. Non-null only while a blend holds the picture, and skipped
         // entirely for the callers that really do mean the internal track (see `fromSong`).
-        const heldSong = options?.fromSong ? null : getDisplaySong?.() ?? null;
+        const heldSong = options?.fromSong || externalState ? null : getDisplaySong?.() ?? null;
         // A skip the listener asked for overtakes the blend, and the blend has to be told. Without
         // this, "next" targets the very track being blended in - which `handleSongChanged` waves
         // through as the transition's own doing - leaving the fade running against a deck that is
@@ -1630,22 +1657,22 @@ export function usePlaybackQueueController({
         // 认领对齐界面。FM / 随机（尾部重排是 Web 的活）/ 混音接管（automix）/ 失败
         // 恢复（fromSong）的步进有自己的语义，留在 Web。原生定位不到相邻首会回
         // skipped=false，这里照旧走 Web 逻辑（它兜得住队尾停止、FM 补货这些分支）。
-        if (nativePlaybackRef?.current && !isFmMode && loopMode !== 'shuffle' && !heldSong
-            && !options?.isAutomixAdvance && !options?.fromSong && playQueue.length > 0 && currentSong) {
+        if (nativePlaybackRef?.current && !isExternalRoute() && !isFmAtStep && loopAtStep !== 'shuffle' && !heldSong
+            && !options?.isAutomixAdvance && !options?.fromSong && queueAtStep.length > 0 && songAtStep) {
             if (await requestNativeSkip(1)) {
                 if (shouldNavigateToPlayer) navigateToPlaybackView();
                 return;
             }
         }
 
-        const currentIndex = queueIndexOf(playQueue, heldSong ?? options?.fromSong ?? currentSong);
+        const currentIndex = queueIndexOf(queueAtStep, heldSong ?? options?.fromSong ?? songAtStep);
         // Personal FM never goes round to the queue's first track: when the fetch below fails or
         // comes back empty on the last track, there is no next track.
-        const indexLoopMode = queueLoopMode(loopMode, isFmMode);
+        const indexLoopMode = queueLoopMode(loopAtStep, isFmAtStep);
 
-        if (isFmMode && fmNeedsTopUpAt(playQueue.length, currentIndex)) {
+        if (isFmAtStep && fmNeedsTopUpAt(queueAtStep.length, currentIndex)) {
             let batch: SongResult[] = [];
-            const stepFrom = heldSong ?? options?.fromSong ?? currentSong;
+            const stepFrom = heldSong ?? options?.fromSong ?? songAtStep;
             const providerId = stepFrom ? getOnlineProviderIdForSong(stepFrom) : undefined;
             const selection = getPersonalFmSelection(providerId || undefined);
             // The extra radio on air, if there is one (undefined on every platform without a station): its next
@@ -1675,12 +1702,12 @@ export function usePlaybackQueueController({
             // is not asked: an add, a removal, a library refresh or a recovery write it anew in place while
             // FM stays on air, and those are steps on through, not reasons to stop at the end of this song.
             if (playSongCallIdRef.current !== playCallAtStart
-                || (currentSong && !isSamePlaybackSong(live.currentSong, currentSong))) return;
+                || (songAtStep && !isSamePlaybackSong(live.currentSong, songAtStep))) return;
             if (!live.isFmMode) {
                 // FM ended while the batch came with the queue and the song left as they were (a switch to
                 // another platform keeps both): the batch is that radio's and is dropped, and this step goes on
                 // through the queue as a plain one.
-                const plainIndex = nextQueueIndex(live.playQueue.length, queueIndexOf(live.playQueue, stepFrom), queueLoopMode(loopMode, false));
+                const plainIndex = nextQueueIndex(live.playQueue.length, queueIndexOf(live.playQueue, stepFrom), queueLoopMode(loopAtStep, false));
                 if (plainIndex >= 0) {
                     void playSong(live.playQueue[plainIndex], live.playQueue, false, {
                         shouldNavigateToPlayer,
@@ -1721,7 +1748,7 @@ export function usePlaybackQueueController({
             return;
         }
 
-        const nextIndex = nextPlayableQueueIndex(playQueue, currentIndex, indexLoopMode, isQueueSongPlayable);
+        const nextIndex = nextPlayableQueueIndex(queueAtStep, currentIndex, indexLoopMode, isQueueSongPlayable);
 
         if (nextIndex >= 0) {
             /*
@@ -1732,11 +1759,11 @@ export function usePlaybackQueueController({
              * 全部问完都不行（-1）就按原样播下一首：让它走自己的失败路径，至少用户看得到原因。
              */
             let targetIndex = nextIndex;
-            if (shouldProbeBeforePlay(options)) {
-                const playable = await findNextPlayableIndex(playQueue, currentIndex, isFmMode);
+            if (shouldProbeBeforePlay(options) && !omni.canPlayExternally(queueAtStep[nextIndex])) {
+                const playable = await findNextPlayableIndex(queueAtStep, currentIndex, isFmAtStep);
                 if (playable >= 0) targetIndex = playable;
             }
-            void playSong(playQueue[targetIndex], playQueue, isFmMode, {
+            void playSong(queueAtStep[targetIndex], queueAtStep, isFmAtStep, {
                 shouldNavigateToPlayer,
                 unavailableSkipCount: options?.unavailableSkipCount,
                 isAutomixAdvance: options?.isAutomixAdvance,
@@ -1758,7 +1785,7 @@ export function usePlaybackQueueController({
         if (heldSong) endHeldTransition?.();
 
         // 两轨合一：上一首同样分流给原生（见 handleNextTrack 的注释）。
-        if (nativePlaybackRef?.current && !isFmMode && loopMode !== 'shuffle' && !heldSong) {
+        if (nativePlaybackRef?.current && !isExternalRoute() && !isFmMode && loopMode !== 'shuffle' && !heldSong) {
             if (await requestNativeSkip(-1)) {
                 if (shouldNavigateToPlayerOnTrackChange) navigateToPlaybackView();
                 return;
