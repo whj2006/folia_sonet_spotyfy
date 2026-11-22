@@ -441,6 +441,46 @@ describe('Spotify on Android', () => {
         }));
     });
 
+    it('sends resume even if Spotify has not yet reflected the preceding pause in its status', async () => {
+        await signInWith();
+        http.mockResolvedValueOnce(playerStatus(3000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(3100))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(3100))
+            .mockResolvedValueOnce(playerStatus(3100))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(3200));
+        await spotifyConnectPlayback.play(song, 0);
+        await spotifyConnectPlayback.getStatus(song);
+        await spotifyConnectPlayback.pause();
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, isPlaying: false });
+        await spotifyConnectPlayback.resume();
+        expect(http).toHaveBeenLastCalledWith(`${playerUrl}/play?device_id=phone`, expect.objectContaining({ method: 'PUT', body: undefined }));
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ isPlaying: true, positionMs: 3200 });
+    });
+
+    it('does not cache a status request that finishes after the device has paused', async () => {
+        await signInWith();
+        let answer!: (value: Response) => void;
+        http.mockResolvedValueOnce(playerStatus(3000))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(3100))
+            .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(5300, false));
+        await spotifyConnectPlayback.play(song, 0);
+        await spotifyConnectPlayback.getStatus(song);
+        vi.setSystemTime(2100);
+        const earlier = spotifyConnectPlayback.getStatus(song);
+        await vi.waitFor(() => expect(http).toHaveBeenCalledTimes(4));
+        await spotifyConnectPlayback.pause();
+        answer(playerStatus(5200));
+        expect(await earlier).toMatchObject({ isPlaying: false });
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, isPlaying: false, positionMs: 5300 });
+        expect(http).toHaveBeenCalledTimes(6);
+    });
+
     it('can scrub an ended track left paused by Spotify and resume at the new position', async () => {
         await signInWith();
         http.mockResolvedValueOnce(playerStatus(1000))

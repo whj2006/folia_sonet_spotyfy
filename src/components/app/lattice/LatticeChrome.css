@@ -46,23 +46,27 @@
 .lattice-progress input[type=range] { top: 50%; height: 36px; transform: translateY(-50%); }
 :root[data-reduce-motion~='lattice'] .lattice-chrome-details,
 :root[data-reduce-motion~='lattice'] .lattice-chrome-time { transition: none; }
-@media (max-width: 640px) {
-    /* Compensate for the wall's mobile camera scale so touch targets stay finger-sized. */
-    /* 手机上控制条常亮（见 useLatticeChromeDisclosure：没有指针就没有 hover），六颗按钮全在行里。
-       640px 这个上限会在右边空出一大块，而槽位那排被 .lattice-chrome-actions 的 overflow 裁掉
-       —— 下一首就这么不见了。用满整行，并把槽位排设成不收缩：真挤不下时先牺牲时间读数。 */
-    .lattice-chrome { width: 100%; padding: 0; gap: 16px; }
-    /* 真挤不下时先让时间读数让位（它是 nowrap，得显式允许收缩），槽位那排才留得下。
-       别给 .lattice-chrome-details 加 flex-shrink: 0 —— 那样它会整排溢出到海报外面。 */
-    .lattice-chrome-time { min-width: 0; overflow: hidden; }
+@media (width < 640px) {
+    .lattice-world {
+        --lattice-phone-target: clamp(86px, calc(45px / var(--lattice-camera-scale, 0.52)), 128px);
+        /* Button row, elapsed time, seek line, and the poster's bottom inset. */
+        --lattice-phone-controls-clearance: calc(var(--lattice-phone-target) + 82px);
+    }
+    .lattice-world[data-playback-in-dock] .lattice-poster.is-current { --lattice-phone-controls-clearance: 110px; }
+    .lattice-world[data-playback-in-dock] .lattice-poster.is-current .lattice-poster-controls { display: none; }
+    /* Give the buttons the whole width of the scaled poster and put the clock on its own line. */
+    .lattice-chrome { width: 100%; gap: 12px; }
+    .lattice-chrome-transport { flex-wrap: wrap; gap: 0; }
+    .lattice-chrome-transport > button { flex: 1 1 0; }
+    .lattice-chrome-details { flex: 4 1 0; min-width: 0; }
+    .lattice-chrome-actions { gap: 0; }
+    .lattice-chrome-actions button { flex: 1 1 0; }
+    .lattice-chrome-time { order: 1; flex: 1 0 100%; padding: 0; text-align: end; font-size: 20px; }
     .lattice-root .lattice-chrome button { border-radius: 20px !important; }
-    .lattice-progress { margin-right: 28px; }
-    .lattice-chrome button { width: 86px; height: 86px; }
+    .lattice-progress { margin-right: 0; }
+    .lattice-chrome button { min-width: 0; height: var(--lattice-phone-target, 86px); }
     .lattice-chrome button svg { width: 30px; height: 30px; }
-    .lattice-chrome-actions { gap: 4px; }
-    .lattice-chrome-transport { min-height: 86px; gap: 4px; }
-    .lattice-progress input[type=range] { height: 86px; }
-    .lattice-chrome-time { font-size: 20px; }
+    .lattice-progress input[type=range] { height: var(--lattice-phone-target, 86px); }
     .lattice-root .lattice-poster.is-expanded .lattice-poster-copy { bottom: 220px; }
     .lattice-chrome button.lattice-open-collection { padding: 0 28px 0 22px; font-size: 22px; }
     .lattice-root .lattice-poster.is-collection.is-expanded .lattice-poster-copy { bottom: 142px; }

@@ -10,6 +10,7 @@ import type { AppPublishers } from './useAppPublishers';
 import type { AppCommandPalette } from './useAppCommandPalette';
 import { useFoliumHostActions } from '../../../mods/runtime/hostActions';
 import { resolveSongCatalogRef } from '../../../services/onlineMusic/catalogRefs';
+import { seekExternalPlayback } from '../../../services/onlineMusic/externalPlayback';
 import { nativePlaybackEngine } from '../../../services/playbackEngine/nativePlaybackEngine';
 import { playbackFade } from '../../../services/playbackFade';
 import { refreshPrefetchAfterQueueEdit } from '../../../services/prefetchService';
@@ -19,6 +20,7 @@ import { Album, Artist, PlayerState, SongResult, UnifiedSong } from '../../../ty
 import { useVisualizerRendererModel } from '../../visualizer/useVisualizerRendererModel';
 import { readLiveLyricTime } from '../backgroundThrottling/backgroundLyricHoldStore';
 import { askForSong, showSong } from '../playback/currentSong';
+import { seekExternalSongIfNotLoaded } from '../playback/start/externalSongStart';
 import { useCallback } from 'react';
 
 // src/components/app/appWiring/useAppPlaybackActions.ts
@@ -192,6 +194,7 @@ export const useAppPlaybackActions = (model: Input) => {
         if (resumedFromFade) {
             setPlayerState(PlayerState.PLAYING);
         }
+        if (seekExternalPlayback(time, { resume: true })) return;
         if (seekDuringTransitionRef.current(time)) {
             return;
         }
@@ -209,6 +212,7 @@ export const useAppPlaybackActions = (model: Input) => {
             void publishStagePlayerPlaybackUpdate();
             return;
         }
+        if (seekExternalSongIfNotLoaded(time, playSong)) return;
         if (audioRef.current) {
             audioRef.current.currentTime = time;
             if (audioRef.current.paused) {
@@ -217,7 +221,7 @@ export const useAppPlaybackActions = (model: Input) => {
             }
             void publishStagePlayerPlaybackUpdate();
         }
-    }, [audioRef, nativeTakesRef, publishStagePlayerPlaybackUpdate, seekDuringTransitionRef, setPlayerState]);
+    }, [audioRef, nativeTakesRef, playSong, publishStagePlayerPlaybackUpdate, seekDuringTransitionRef, setPlayerState]);
     seekMainAudioRef.current = seekMainAudio;
 
     const handleMonetLyricLineSeek = useCallback((lyricTimeSec: number) => {

@@ -510,17 +510,58 @@ test('touch taps reveal and dismiss chrome, while a touch drag leaves it collaps
     await session.detach();
 });
 
-test('the player shortcut remains reachable on a narrow touch screen', async ({ mount, page }) => {
+test('the wall buttons and playback controls work in one tap on a narrow touch screen', async ({ mount, page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const wall = await mount('lattice');
+    const wall = await mount('lattice', { withNowPlayingCard: true });
     await settle(page);
-    await wall.locator('[data-grid-locate]').click();
+    const tools = wall.locator('.lattice-tools[data-lattice-phone-dock]');
+    const locate = tools.locator('[data-grid-locate]');
+    const settings = tools.locator(':scope > :last-child > button');
+    const card = wall.locator('[data-lattice-phone-dock] [data-toast-card]');
+    const locateBox = (await locate.boundingBox())!;
+    const settingsBox = (await settings.boundingBox())!;
+    const cardBox = (await card.boundingBox())!;
+    expect(locateBox.x + locateBox.width / 2).toBeCloseTo(settingsBox.x + settingsBox.width / 2);
+    expect(locateBox.y + locateBox.height).toBeLessThan(settingsBox.y);
+    expect(cardBox.y + cardBox.height / 2).toBeCloseTo(settingsBox.y + settingsBox.height / 2);
+    await settings.click();
+    await expect(tools.getByRole('menu')).toBeVisible();
+    await settings.click();
+    await locate.click();
     await expectExpandedCentered(wall);
     await expect(wall.locator('.lattice-secondary-action')).toBeVisible();
     const shortcutBox = (await wall.locator('.lattice-secondary-action').boundingBox())!;
     expect(shortcutBox.width).toBeGreaterThanOrEqual(44);
     expect(shortcutBox.height).toBeGreaterThanOrEqual(44);
+    const session = await page.context().newCDPSession(page);
+    try {
+        const tap = async (target: Locator, fraction = 0.5) => {
+            const box = (await target.boundingBox())!;
+            await session.send('Input.dispatchTouchEvent', {
+                type: 'touchStart', touchPoints: [{ x: box.x + box.width * fraction, y: box.y + box.height / 2 }],
+            });
+            await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        };
+        const chrome = wall.locator('.lattice-chrome.is-revealed');
+        await tap(chrome.getByRole('button', { name: 'Next track', exact: true }));
+        await expect(wall.locator('.is-expanded')).toHaveAttribute('aria-label', 'Poster 1 · Artist');
+        await expectExpandedCentered(wall);
+        await tap(chrome.getByRole('button', { name: 'Previous track', exact: true }));
+        await expect(wall.locator('.is-expanded')).toHaveAttribute('aria-label', 'Poster 0 · Artist');
+        await expectExpandedCentered(wall);
+        await tap(chrome.getByRole('slider'), 0.65);
+        await expect.poll(async () => Number(await wall.locator('[data-seek]').getAttribute('data-seek'))).toBeGreaterThan(100);
+    } finally {
+        await session.detach();
+    }
     await wall.screenshot({ path: 'test-results/lattice-chrome-mobile.png' });
+    await page.evaluate(async () => {
+        const settingsPath = '/src/stores/useLatticeSettingsStore.ts';
+        const { useLatticeSettingsStore } = await import(settingsPath);
+        useLatticeSettingsStore.getState().handleSetWallZoom(0.45);
+    });
+    await expect(wall.locator('.lattice-poster.is-current .lattice-chrome')).toBeHidden();
+    await expect(wall.locator('.compact-capsule')).toBeVisible();
 });
 
 test('expanded chrome operates next, previous and all three loop modes', async ({ mount, page }) => {

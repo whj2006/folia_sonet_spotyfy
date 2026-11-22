@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 
 // 常常只换来一次「亮起」，中间的上一首 / 下一首还一直被裁着。这类设备上一律常亮：展开即显示，
 // 点按钮就是播放。有鼠标的（含能同时用鼠标的二合一设备）照旧走 hover，观感不变。
 
-const HOVER_CAPABLE_QUERY = '(hover: hover)';
+const FULL_SIZE_HOVER_QUERY = '(hover: hover) and (min-width: 640px)';
 
 export function useLatticeChromeDisclosure(expanded: boolean) {
     const articleRef = useRef<HTMLElement>(null);
@@ -21,7 +21,7 @@ export function useLatticeChromeDisclosure(expanded: boolean) {
 
     useEffect(() => {
         if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-        const query = window.matchMedia(HOVER_CAPABLE_QUERY);
+        const query = window.matchMedia(FULL_SIZE_HOVER_QUERY);
         const apply = () => setCanHover(query.matches);
         apply();
         query.addEventListener('change', apply);
@@ -40,7 +40,7 @@ export function useLatticeChromeDisclosure(expanded: boolean) {
         return () => document.removeEventListener('pointerdown', dismiss);
     }, [touchOpen]);
 
-    // 没有指针的设备：控制条常亮，不再有「点一下才亮」这一档。
+    // 窄窗口和触屏设备的控制条常亮。
     const alwaysRevealed = !canHover;
 
     return {

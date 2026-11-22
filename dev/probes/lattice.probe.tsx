@@ -55,8 +55,8 @@ const harmonyLyricLines: Line[] = [lyricLines[0], { ...lyricLines[1], background
 
 // Covers are off and the queue is 12 by default, so the gesture cases keep their fixture and run
 // without a single image request.
-function LatticeProbe({ covers = 'off', queueLength = 12, withLyrics = false, withHarmony = false }:
-    { covers?: CoverMode; queueLength?: number; withLyrics?: boolean; withHarmony?: boolean }) {
+function LatticeProbe({ covers = 'off', queueLength = 12, withLyrics = false, withHarmony = false, withNowPlayingCard = false }:
+    { covers?: CoverMode; queueLength?: number; withLyrics?: boolean; withHarmony?: boolean; withNowPlayingCard?: boolean }) {
     const lines = withHarmony ? harmonyLyricLines : withLyrics ? lyricLines : null;
     const source = useMemo(
         () => (covers === 'off' && queueLength === 12 ? queue : buildQueue(queueLength, covers)),
@@ -98,6 +98,13 @@ function LatticeProbe({ covers = 'off', queueLength = 12, withLyrics = false, wi
             onBack={() => setBacks(value => value + 1)} onGoHome={() => setHomes(value => value + 1)} onOpenPlayer={() => {}} onPlaySong={song => setCurrentSong(song)}
             onTogglePlayback={() => setToggles(value => value + 1)} onSeek={setSeek} />
         <AppOverlays model={{
+            nowPlayingToast: withNowPlayingCard && currentSong ? {
+                song: { title: currentSong.name, artist: 'Artist', coverUrl: null },
+                trackKey: String(currentSong.id),
+                isDaylight: false,
+                mode: 'always',
+                onActivate: () => {},
+            } : null,
             floatingControls: currentSong ? {
                 currentSong,
                 playerState: PlayerState.PLAYING,

@@ -47,6 +47,7 @@ const END_READ_INTERVAL_MS = 1000;
 const START_WINDOW_MS = 8500;
 const START_RETRY_MS = 3500;
 const TRANSFER_SETTLE_MS = 650;
+const PAUSE_CONFIRM_MS = 2400;
 const END_STRETCH_MS = 15_000;
 const END_PAUSE_GRACE_MS = 3000;
 let sample: PlayerSample | null = null;
@@ -57,6 +58,8 @@ let starting: PendingStart | null = null;
 let completed: { uri: string; durationMs: number } | null = null;
 let handoff: { uri: string; deviceId: string | null | undefined } | null = null;
 let nextReadAt = 0;
+let sampleEpoch = 0;
+let pauseUntil = 0;
 let revision = 0;
 let queueRevision = 0;
 let rateLimit: OnlineProviderError | null = null;
@@ -75,6 +78,7 @@ const resetTrack = (): void => {
     completed = null;
     handoff = null;
     nextReadAt = 0;
+    pauseUntil = 0;
     rateLimit = null;
     controlledDevice = null;
 };
@@ -92,12 +96,18 @@ const itemMatches = (state: ConnectState | null, uri: string): boolean => {
         || (Boolean(original) && `spotify:track:${original}` === uri);
 };
 
+const clearSample = () => {
+    sampleEpoch += 1;
+    sample = null;
+};
+
 const readStatus = async (fresh = false): Promise<PlayerSample> => {
     if (Date.now() < nextReadAt) {
         if (rateLimit) throw rateLimit;
         if (sample && !fresh) return sample;
     }
     const currentRevision = revision;
+    const epoch = sampleEpoch;
     let state: ConnectState | null;
     try {
         state = await requestSpotifyAndroidPlayer<ConnectState>('');
@@ -109,12 +119,12 @@ const readStatus = async (fresh = false): Promise<PlayerSample> => {
         throw error;
     }
     const answer = { readAt: Date.now(), state };
-    if (revision === currentRevision) {
+    if (revision === currentRevision && epoch === sampleEpoch) {
         const duration = state?.item?.duration_ms ?? track?.durationMs ?? 0;
         const nearEnd = duration > 0 && duration - (state?.progress_ms ?? 0) <= END_STRETCH_MS;
         sample = answer;
         rateLimit = null;
-        nextReadAt = answer.readAt + (starting || nearEnd ? END_READ_INTERVAL_MS : READ_INTERVAL_MS);
+        nextReadAt = answer.readAt + (starting || nearEnd || answer.readAt < pauseUntil ? END_READ_INTERVAL_MS : READ_INTERVAL_MS);
     }
     return answer;
 };
@@ -243,6 +253,8 @@ const startOnDevice = async (next: StartTrack, device: ConnectDevice, needsTrans
 };
 
 const waitForStart = (next: StartTrack): void => {
+    clearSample();
+    pauseUntil = 0;
     track = next;
     completed = null;
     heard = null;
@@ -433,7 +445,10 @@ export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
         handoff = null;
         if (completed && sample?.state?.is_playing !== true) return;
         await writePlayer('/pause');
-        if (revision === currentRevision) sample = null;
+        if (revision === currentRevision) {
+            pauseUntil = Date.now() + PAUSE_CONFIRM_MS;
+            clearSample();
+        }
     }),
     resume: () => enqueueCommand(async () => {
         const current = track;
@@ -449,7 +464,7 @@ export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
         let needsTransfer = !state?.device || device.is_active === false;
         if (!completed && !needsTransfer && state?.device && itemMatches(state, current.uri)) {
             controlledDevice = device;
-            if (state.is_playing) return;
+            // A read immediately after pause can still show the pre-pause state.
             try {
                 await writePlayer('/play');
                 if (revision === currentRevision) waitForStart(current);
@@ -472,7 +487,7 @@ export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
         completed = null;
         if (track) track.positionMs = positionMs;
         heard = previous ? { ...previous, positionMs, readAt: Date.now() } : null;
-        sample = null;
+        clearSample();
     }),
     setVolume(volume) {
         const percent = Math.round(Math.min(1, Math.max(0, volume)) * 100);
@@ -487,8 +502,17 @@ export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
     async getStatus(song) {
         const uri = uriOf(song);
         const currentRevision = revision;
+        const epoch = sampleEpoch;
         const reading = await readStatus();
         if (currentRevision !== revision) throw new OnlineProviderError('unavailable', 'Spotify playback changed', 'spotify');
+        if (epoch !== sampleEpoch) return stopped();
+        if (pauseUntil > 0 && track?.uri === uri) {
+            if (Date.now() < pauseUntil && reading.state?.is_playing && itemMatches(reading.state, uri)) {
+                // The device can acknowledge pause before the read endpoint reports it.
+                return { mediaId: uri, positionMs: track.positionMs, durationMs: track.durationMs, isPlaying: false, ended: false };
+            }
+            pauseUntil = 0;
+        }
         const pending = starting;
         if (pending?.track.uri === uri) {
             if (itemMatches(reading.state, uri) && reading.state?.is_playing === true) {

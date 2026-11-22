@@ -111,6 +111,7 @@ export const useNowPlayingCardPosition = (
 
     return {
         positioning, save, cancel: finish, reset,
+        hasSavedPosition: saved !== null,
         style: saved !== null || positioning ? { left, top } : { left: 24, bottom },
         handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onLostPointerCapture: () => { dragging.current = null; }, onKeyDown },
     };

@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import type { Theme } from '../../../types';
 import { useTransitionBorderCue } from './now-playing-toast/useTransitionBorderCue';
 import { usePlayerBottomBarBottomPx } from '../../../hooks/usePlayerBottomBarBottomPx';
-import { PLAYER_BOTTOM_BAR_TOAST_BOTTOM_PX } from '../../../utils/playerBottomBarLayout';
+import { useMediaQuery } from '../../../hooks/useMediaQuery';
+import { COMPACT_CAPSULE_BASE_BOTTOM_PX, PLAYER_BOTTOM_BAR_TOAST_BOTTOM_PX } from '../../../utils/playerBottomBarLayout';
 import { usePlayerOverlayObstacle } from '../../../hooks/usePlayerOverlayLayout';
 import { useNowPlayingCardLayoutStore } from './now-playing-toast/nowPlayingCardLayoutStore';
 import { useNowPlayingCardPosition } from './now-playing-toast/useNowPlayingCardPosition';
@@ -75,6 +76,7 @@ type NowPlayingToastProps = {
     activateLabel?: string;
     /** 卡片位置；不给就读设置里存的那个（OBS 浏览器源读不到主窗口的设置，由它传进来） */
     position?: NowPlayingCardPosition | null;
+    onLatticeWithoutCapsule?: boolean;
 };
 
 const NowPlayingToast: React.FC<NowPlayingToastProps> = ({
@@ -89,6 +91,7 @@ const NowPlayingToast: React.FC<NowPlayingToastProps> = ({
     onActivate,
     activateLabel,
     position: positionOverride,
+    onLatticeWithoutCapsule,
 }) => {
     const { t } = useTranslation();
 
@@ -106,13 +109,15 @@ const NowPlayingToast: React.FC<NowPlayingToastProps> = ({
     // 所以拿到非空 cue 就意味着「过渡动画开着 + 模式是 automix」，不用再问一遍 prop。
     // 它同时参与下面的 holdOpen：混音期间卡片必须留在屏幕上，否则描边跟着卡片一起卸载，
     // 而全屏圆环已经让位了。
-    const bottomBarBottomPx = usePlayerBottomBarBottomPx(PLAYER_BOTTOM_BAR_TOAST_BOTTOM_PX);
+    const isPositioning = useNowPlayingCardLayoutStore(state => state.isPositioning);
+    const isWideLayout = useMediaQuery('(min-width: 640px)');
+    const phoneWallDock = onLatticeWithoutCapsule && !isWideLayout && !isPositioning;
+    const bottomBarBottomPx = usePlayerBottomBarBottomPx(phoneWallDock ? COMPACT_CAPSULE_BASE_BOTTOM_PX : PLAYER_BOTTOM_BAR_TOAST_BOTTOM_PX);
     const transitionCue = useTransitionBorderCue();
 
     // 可见性状态机：never 不渲染；always 常驻；auto 换歌重新计时。
     // isNextUp（预览下一首）挂起计时，翻回 false 后（即使 trackKey 没变）重新计时。
     // 紧凑档里胶囊左端那一份用的是同一个 hook（useNowPlayingCardVisibility）。
-    const isPositioning = useNowPlayingCardLayoutStore(state => state.isPositioning);
     const visible = useNowPlayingCardVisibility({
         mode,
         timeoutSec,
@@ -162,6 +167,7 @@ const NowPlayingToast: React.FC<NowPlayingToastProps> = ({
     }, [visible]);
 
     const position = useNowPlayingCardPosition(frameRef, cardSize, bottomBarBottomPx, visible, invalidateLayout, positionOverride);
+    const usesPhoneWallDock = phoneWallDock && !position.hasSavedPosition;
 
     return (
         <>
@@ -179,8 +185,9 @@ const NowPlayingToast: React.FC<NowPlayingToastProps> = ({
                         : { duration: 0.48, ease: [0.32, 0.72, 0, 1] }}
                     // 底边跟右下角面板开关按钮和中间的进度条胶囊落在同一条基线上，
                     // 由共享 MotionValue 直接驱动 bottom（默认 32，即原来的 bottom-8）。
-                    style={position.style}
+                    style={usesPhoneWallDock ? { bottom: bottomBarBottomPx } : position.style}
                     data-now-playing-card=""
+                    data-lattice-phone-dock={usesPhoneWallDock ? '' : undefined}
                     className={`pointer-events-none fixed w-max max-w-[calc(100vw-48px)] ${isPositioning ? 'z-[65]' : 'z-40'}`}
                 >
                     {/* 让位层：960–1119 px 之间胶囊展开会碰到卡片，卡片按 <html data-capsule> 淡出（bottomDock.css）。

@@ -89,6 +89,36 @@ describe('external playback route', () => {
         expect([...wiring.matchAll(/\buseExternalPlaybackBridge\(\{\s*handleNextTrack\s*\}\)/g)]).toHaveLength(1);
     });
 
+    it('routes the main progress bar to the provider before moving a local deck', () => {
+        const actions = readFileSync(resolve(__dirname, '../../../src/components/app/appWiring/useAppPlaybackActions.ts'), 'utf8');
+        const seek = actions.slice(actions.indexOf('const seekMainAudio ='), actions.indexOf('seekMainAudioRef.current ='));
+        expect(seek).toMatch(/seekExternalPlayback\(time, \{ resume: true \}\)[\s\S]*seekExternalSongIfNotLoaded\(time, playSong\)[\s\S]*audioRef\.current\.currentTime = time/);
+    });
+
+    it('consumes a seek from the previous screen while the next song is still unannounced', async () => {
+        await engine.beginExternalPlayback(song, 0);
+        expect(engine.seekExternalPlayback(45, { resume: true })).toBe(true);
+        expect(omniMock.seekExternalPlayback).not.toHaveBeenCalled();
+        expect(omniMock.resumeExternalPlayback).not.toHaveBeenCalled();
+        engine.announceExternalPlayback();
+        expect(engine.seekExternalPlayback(45, { resume: true })).toBe(true);
+        expect(omniMock.seekExternalPlayback).toHaveBeenCalledExactlyOnceWith(song, 45);
+    });
+
+    it('ignores a playing sample taken before a pause, so the next press can resume', async () => {
+        await engine.beginExternalPlayback(song, 0);
+        engine.announceExternalPlayback();
+        let answer!: (value: ProviderExternalPlaybackStatus) => void;
+        omniMock.getExternalPlaybackStatus.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(engine.pauseExternalPlayback()).toBe(true);
+        answer(status({ positionMs: 10500 }));
+        await flush();
+        expect(engine.isExternalPaused()).toBe(true);
+        expect(engine.resumeExternalPlayback()).toBe(true);
+        expect(omniMock.resumeExternalPlayback).toHaveBeenCalledExactlyOnceWith(song);
+    });
+
     it('keeps live broadcasts untimed while playing and ignores timeline seeks', async () => {
         usePlaybackStore.setState({ duration: 200 });
         omniMock.getExternalPlaybackStatus.mockResolvedValue(status({ live: true, positionMs: 0, durationMs: 0 }));

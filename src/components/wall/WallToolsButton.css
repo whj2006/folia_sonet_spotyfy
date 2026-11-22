@@ -22,6 +22,47 @@
 /* App 的 dock（WallToolsDock）不接指针，只有按钮与面板接（翻牌交接时两面墙共用这一颗）。 */
 .wall-tools-dock .lattice-tools { pointer-events: auto; }
 
+/* On phones, keep the wall actions in a column anchored beside the current-song card. */
+[data-lattice-phone-dock] {
+    --lattice-dock-left: max(12px, var(--folia-safe-area-left, 0px));
+    --lattice-dock-right: max(12px, var(--folia-safe-area-right, 0px));
+    --lattice-dock-button: max(44px, 3rem);
+    --lattice-dock-gap: 8px;
+    margin-bottom: var(--folia-safe-area-bottom, 0px);
+}
+
+.lattice-tools[data-lattice-phone-dock] {
+    right: var(--lattice-dock-right);
+}
+
+.lattice-tools[data-lattice-phone-dock] > :is([data-grid-locate], :last-child) {
+    width: var(--lattice-dock-button);
+    height: var(--lattice-dock-button);
+    margin-right: 0;
+    translate: none;
+    opacity: 1;
+}
+
+.lattice-tools[data-lattice-phone-dock] > :last-child > button { width: 100%; height: 100%; }
+
+[data-now-playing-card][data-lattice-phone-dock] {
+    left: var(--lattice-dock-left);
+    max-width: min(300px, calc(100vw - var(--lattice-dock-left) - var(--lattice-dock-right)
+        - var(--lattice-dock-button) - var(--lattice-dock-gap)));
+}
+
+[data-lattice-phone-dock] [data-toast-card] {
+    min-width: 0;
+    max-width: 100%;
+    height: var(--lattice-dock-button);
+    gap: 8px;
+    padding: 3px 10px 3px 5px;
+}
+
+[data-lattice-phone-dock] [data-toast-cover] { width: 2rem; height: 2rem; }
+[data-lattice-phone-dock] [data-toast-cover] + div > :nth-child(2) { line-height: 14px; }
+[data-lattice-phone-dock] [data-toast-cover] + div > :last-child { line-height: 12px; }
+
 /* 按钮上方的一列：面板与队列浮岛在里面，从下往上排（column-reverse：DOM 里面板在前、浮岛在后，Tab 顺序是
    面板 → 浮岛 → 按钮，视觉上浮岛在面板上方）；定位在这一层，面板自己不 absolute。
    max-height 是按钮上方到窗口顶的距离，顶上让出 --wall-tools-top-reserve（标题栏 + 间距）：窗口矮时只压缩浮岛
@@ -50,6 +91,14 @@
 .lattice-tools.has-above .lattice-tools-stack {
     bottom: 116px;
     max-height: calc(100vh - var(--wall-tools-bottom, 24px) - 116px - var(--wall-tools-top-reserve));
+}
+
+.lattice-tools.has-above[data-lattice-phone-dock] { gap: var(--lattice-dock-gap); }
+.lattice-tools.has-above[data-lattice-phone-dock] .lattice-tools-stack {
+    --lattice-tools-stack-bottom: calc(2 * (var(--lattice-dock-button) + var(--lattice-dock-gap)));
+    bottom: var(--lattice-tools-stack-bottom);
+    max-height: calc(100dvh - var(--wall-tools-bottom, 16px) - var(--folia-safe-area-bottom, 0px)
+        - var(--lattice-tools-stack-bottom) - var(--wall-tools-top-reserve));
 }
 
 .lattice-tools-panel {

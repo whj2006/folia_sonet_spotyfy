@@ -73,6 +73,8 @@ type ExternalSession = {
     handedOver: boolean;
     preparedQueueKey: string;
     positionRevision: number;
+    transportRevision: number;
+    transportPending: boolean;
     seekPending: boolean;
     seeking: boolean;
 };
@@ -435,14 +437,17 @@ const applyStatus = (status: ProviderExternalPlaybackStatus, sampledAtMs: number
 async function poll(): Promise<void> {
     const current = session;
     if (!current || current.handedOver || pollRunning || !isExternalRoute()) return;
-    if (current.seekPending) { schedulePoll(STATUS_INTERVAL_MS); return; }
+    if (current.seekPending || current.transportPending) { schedulePoll(STATUS_INTERVAL_MS); return; }
     const positionRevision = current.positionRevision;
+    const transportRevision = current.transportRevision;
+    const acceptsSample = () => session === current && !current.handedOver && isExternalRoute()
+        && current.positionRevision === positionRevision && current.transportRevision === transportRevision;
     pollRunning = true;
     const startedAt = performance.now();
     let delay = STATUS_INTERVAL_MS;
     try {
         const status = await omni.getExternalPlaybackStatus(current.song);
-        if (session !== current || !isExternalRoute() || current.positionRevision !== positionRevision) return;
+        if (!acceptsSample()) return;
         // The answer names a position the page read about half a round trip ago.
         applyStatus(status, (startedAt + performance.now()) / 2);
         failureNoted = false;
@@ -450,7 +455,7 @@ async function poll(): Promise<void> {
         if (appliedRepeatOne === null) syncExternalRepeatOne();
     } catch (error) {
         // Handed over meanwhile: a failed answer says nothing this window acts on either.
-        if (session !== current || current.handedOver || !isExternalRoute() || current.positionRevision !== positionRevision) return;
+        if (!acceptsSample()) return;
         delay = STATUS_RETRY_INTERVAL_MS;
         if (!failureNoted) {
             failureNoted = true;
@@ -538,7 +543,7 @@ export async function beginExternalPlayback(song: SongResult, startSec = 0, queu
     clock.sync({ positionSec: Math.max(0, startSec), paused: true });
     session = {
         song, songKey, attempt, clock, durationSec,
-        announced: false, playing: false, starting: false, sampledPosition: Math.max(0, startSec), prefetchReady: false, live: false, ended: false, foreign: false, handedOver: false, preparedQueueKey: '', positionRevision: 0, seekPending: false, seeking: false,
+        announced: false, playing: false, starting: false, sampledPosition: Math.max(0, startSec), prefetchReady: false, live: false, ended: false, foreign: false, handedOver: false, preparedQueueKey: '', positionRevision: 0, transportRevision: 0, transportPending: false, seekPending: false, seeking: false,
     };
     failureNoted = false;
     externalMediaShim.beginTrack(songKey);
@@ -591,9 +596,11 @@ export async function beginExternalPlayback(song: SongResult, startSec = 0, queu
     // Seed the incoming clock before announcement instead of showing a paused/loading frame for 500 ms.
     const sampledAt = performance.now();
     const positionRevision = session.positionRevision;
+    const transportRevision = session.transportRevision;
     try {
         const status = await omni.getExternalPlaybackStatus(song);
-        if (session?.attempt === attempt && session.positionRevision === positionRevision && !session.seekPending && isExternalRoute()) applyStatus(status, sampledAt);
+        if (session?.attempt === attempt && session.positionRevision === positionRevision && !session.seekPending
+            && session.transportRevision === transportRevision && !session.transportPending && isExternalRoute()) applyStatus(status, sampledAt);
     } catch (error) {
         console.warn('[ExternalPlayback] Initial player status unavailable', error);
     }
@@ -619,7 +626,7 @@ export async function adoptExternalPlayback(song: SongResult): Promise<boolean> 
     clock.sync({ positionSec: 0, paused: true });
     session = {
         song, songKey, attempt, clock, durationSec,
-        announced: false, playing: false, starting: false, sampledPosition: null, prefetchReady: false, live: false, ended: false, foreign: false, handedOver: false, preparedQueueKey: '', positionRevision: 0, seekPending: false, seeking: false,
+        announced: false, playing: false, starting: false, sampledPosition: null, prefetchReady: false, live: false, ended: false, foreign: false, handedOver: false, preparedQueueKey: '', positionRevision: 0, transportRevision: 0, transportPending: false, seekPending: false, seeking: false,
     };
     failureNoted = false;
     externalMediaShim.beginTrack(songKey);
@@ -809,36 +816,38 @@ export function yieldExternalPlayback(reason: string): void {
     setPlaybackRoute('web');
 }
 
-/** Pauses the external player. False when no external song is loaded. */
-export const pauseExternalPlayback = (): boolean => {
+const setExternalPlaybackPlaying = (playing: boolean): boolean => {
     const current = session;
     if (!current) return false;
-    markPaused(current.clock.read());
-    void omni.pauseExternalPlayback(current.song).catch(error => {
-        console.warn('[ExternalPlayback] pause failed', error);
+    const revision = ++current.transportRevision;
+    const isCurrent = () => session === current && current.transportRevision === revision;
+    current.transportPending = true;
+    if (playing) markPlaying(current.clock.read());
+    else markPaused(current.clock.read());
+    const command = playing ? omni.resumeExternalPlayback(current.song) : omni.pauseExternalPlayback(current.song);
+    void command.catch(error => {
+        if (!isCurrent()) return;
+        console.warn(playing ? '[ExternalPlayback] resume failed' : '[ExternalPlayback] pause failed', error);
+        if (playing) markPaused(current.clock.read());
         emit({ type: 'failure', error });
+    }).finally(() => {
+        if (isCurrent()) current.transportPending = false;
     });
     return true;
 };
 
+/** Pauses the external player. False when no external song is loaded. */
+export const pauseExternalPlayback = () => setExternalPlaybackPlaying(false);
+
 /** Resumes the external player. False when no external song is loaded. */
-export const resumeExternalPlayback = (): boolean => {
-    const current = session;
-    if (!current) return false;
-    markPlaying(current.clock.read());
-    void omni.resumeExternalPlayback(current.song).catch(error => {
-        console.warn('[ExternalPlayback] resume failed', error);
-        markPaused(current.clock.read());
-        emit({ type: 'failure', error });
-    });
-    return true;
-};
+export const resumeExternalPlayback = () => setExternalPlaybackPlaying(true);
 
 /** Moves the external player; `resume` starts a paused track after the move, as the bar's seek does. False when no external song is loaded. */
 export const seekExternalPlayback = (timeSec: number, { resume = false }: { resume?: boolean } = {}): boolean => {
     const current = session;
     if (!current) return false;
-    if (current.live || !Number.isFinite(timeSec)) return true;
+    // While switching songs the old progress bar can still be on screen.
+    if (!current.announced || current.live || !Number.isFinite(timeSec)) return true;
     const target = Math.max(0, current.durationSec === null ? timeSec : Math.min(timeSec, current.durationSec));
     current.ended = false;
     const revision = ++current.positionRevision;

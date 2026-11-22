@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { SongResult } from '../../../types';
 import {
     overlaps,
@@ -72,6 +72,10 @@ const ENTRANCE_WINDOW = 1100;
 const METRICS: WallMetrics = { cellSize: CELL_SIZE, gap: GAP };
 // Longest edge a card can reach, which is the gear expansion hands it.
 const EXPANDED_SIZE = EXPANSION_SPAN.cols * (CELL_SIZE + GAP) - GAP;
+// Six touch targets and the poster's horizontal insets.
+const MIN_PHONE_CONTROL_POSTER_WIDTH = 288;
+const fitsPosterControls = (width: number, scale: number) =>
+    width >= 640 || EXPANDED_SIZE * scale >= MIN_PHONE_CONTROL_POSTER_WIDTH;
 
 
 // Where the wall's own top left stands in the window when the wall opens with nothing to go to:
@@ -86,6 +90,8 @@ const CAMERA_HOME = { x: 34, y: 80 };
  * 于是「磁贴变大、范围变小、得多拖几下才看全」。按短边压一档即可。
  */
 const getScale = (width: number, height: number) => {
+    // Leave a gutter around the expanded poster so its outside controls stay on-screen.
+    if (width > 24 && width < 640) return Math.min(0.52, (width - 24) / EXPANDED_SIZE);
     const byWidth = width < 640 ? 0.52 : width < 1100 ? 0.64 : 0.76;
     return Math.min(width, height) < 480 ? Math.min(byWidth, 0.52) : byWidth;
 };
@@ -168,7 +174,8 @@ export default function PosterWall({
     const publishCurrentPosterVisibility = useCallback((camera: LatticeCamera) => {
         const tracked = trackedCurrentPosterRef.current;
         const visible = !tracked.enabled || Boolean(
-            tracked.rect && overlaps(toBounds(tracked.rect), getWorldBounds(camera, viewportRef.current)),
+            tracked.rect && fitsPosterControls(viewportRef.current.width, camera.scale)
+            && overlaps(toBounds(tracked.rect), getWorldBounds(camera, viewportRef.current)),
         );
         if (currentPosterVisibleRef.current === visible) return;
         currentPosterVisibleRef.current = visible;
@@ -214,9 +221,9 @@ export default function PosterWall({
     useEffect(() => {
         if (!measured) return;
         const scale = baseScaleRef.current * wallZoom;
+        setCameraScale(previous => previous === scale ? previous : scale);
         if (Math.abs(scale - cameraRef.current.scale) < 1e-4) return;
         applyCamera({ ...cameraRef.current, scale }, true);
-        setCameraScale(previous => previous === scale ? previous : scale);
     }, [applyCamera, measured, wallZoom]);
 
     // Widens the culled region to cover a pan's destination the moment it starts. Held arrow
@@ -491,7 +498,8 @@ export default function PosterWall({
             }}
             onClickCapture={onClickCapture}
         >
-            <div ref={worldRef} className="lattice-world">
+            <div ref={worldRef} className="lattice-world" style={{ '--lattice-camera-scale': cameraScale } as CSSProperties}
+                data-playback-in-dock={!fitsPosterControls(viewportRef.current.width, cameraScale) || undefined}>
                 {/* The explore wall's headings: tiles of the wall that are no posters. */}
                 {drawn.headings.map(heading => {
                     const section = wallLayout.sections[heading.section];

@@ -25,6 +25,6 @@
     margin-top: 2px;
 }
 @media (max-width: 640px) {
-    .lattice-lyrics { top: 160px; bottom: 164px; }
+    .lattice-lyrics { top: 160px; bottom: var(--lattice-phone-controls-clearance, 164px); }
     .lattice-root .lattice-poster.is-expanded .lattice-lyric-metadata { top: 112px; right: 32px; }
 }

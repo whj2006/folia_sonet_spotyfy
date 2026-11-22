@@ -100,7 +100,10 @@ const AppOverlays: React.FC<AppOverlaysProps> = ({ model }) => {
 
             {floatingControlsMerged && showsCapsule && <FloatingPlayerControls {...floatingControlsMerged} />}
 
-            {nowPlayingToastMerged && (!capsuleCarriesCard || isPositioningCard) && <NowPlayingToast {...nowPlayingToastMerged} />}
+            {nowPlayingToastMerged && (!capsuleCarriesCard || isPositioningCard) && (
+                <NowPlayingToast {...nowPlayingToastMerged}
+                    onLatticeWithoutCapsule={!showsCapsule && floatingControlsMerged?.currentView === 'lattice'} />
+            )}
 
             {/* The one HiFi signal-path sheet: the badge, the controls tab tile and the palette command open it through hifiPanelStore. */}
             <HifiSignalPathPanel />

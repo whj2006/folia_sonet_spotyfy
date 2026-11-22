@@ -9376,13 +9376,13 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 9
+      "count": 8
     },
     "@typescript-eslint/unbound-method": {
       "count": 1
     },
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
-      "count": 8
+      "count": 7
     }
   },
   "src/services/onlineMusic/externalQueue.ts": {
