@@ -35,6 +35,7 @@ interface StartTrack {
 
 interface PendingStart {
     track: StartTrack;
+    previousState?: ConnectState | null;
     requestedAt: number;
     retryAt: number;
     until: number;
@@ -252,7 +253,7 @@ const startOnDevice = async (next: StartTrack, device: ConnectDevice, needsTrans
     }
 };
 
-const waitForStart = (next: StartTrack): void => {
+const waitForStart = (next: StartTrack, previousState?: ConnectState | null): void => {
     clearSample();
     pauseUntil = 0;
     track = next;
@@ -260,7 +261,7 @@ const waitForStart = (next: StartTrack): void => {
     heard = null;
     pausedNearEndAt = null;
     const now = Date.now();
-    starting = { track: next, requestedAt: now, retryAt: now + START_RETRY_MS, until: now + START_WINDOW_MS, resumed: false, retried: false };
+    starting = { track: next, previousState, requestedAt: now, retryAt: now + START_RETRY_MS, until: now + START_WINDOW_MS, resumed: false, retried: false };
 };
 
 const recoverStart = async ({ state }: PlayerSample, pending: PendingStart): Promise<void> => {
@@ -331,7 +332,7 @@ const statusForTrack = (uri: string, { state, readAt }: PlayerSample, songDurati
     }
 
     // Spotify can move to the queue we already gave it before the next poll, including crossfade.
-    if (!sameTrack && nextUri && heard && active) {
+    if (!sameTrack && nextUri && active) {
         handoff = { uri: nextUri, deviceId: active.id };
         return finishTrack(uri, durationMs);
     }
@@ -382,6 +383,7 @@ const statusForTrack = (uri: string, { state, readAt }: PlayerSample, songDurati
 };
 
 export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
+    publishesSystemMediaSession: true,
     async play(song, startSec, upcoming = []) {
         const uri = uriOf(song);
         const next = { uri, uris: queueUris(uri, upcoming), positionMs: positionOf(startSec), durationMs: song.durationMs };
@@ -401,7 +403,7 @@ export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
                 return;
             }
             await startOnDevice(next, device, !state?.device || device.is_active === false);
-            if (revision === currentRevision) waitForStart(next);
+            if (revision === currentRevision) waitForStart(next, state);
         });
     },
     adopt(song) {
@@ -522,7 +524,8 @@ export const spotifyConnectPlayback: OnlineExternalPlaybackProvider = {
                 const active = reading.state?.device;
                 const mayHaveEnded = pending.track.durationMs > 0
                     && pending.track.durationMs - pending.track.positionMs <= reading.readAt - pending.requestedAt + 500;
-                if (mayHaveEnded && expected && active && reading.state?.is_playing && (reading.state.progress_ms ?? Infinity) <= END_STRETCH_MS) {
+                const newSuccessor = expected && pending.previousState !== undefined && !itemMatches(pending.previousState, expected);
+                if ((mayHaveEnded || newSuccessor) && expected && active && reading.state?.is_playing && (reading.state.progress_ms ?? Infinity) <= END_STRETCH_MS) {
                     starting = null;
                     handoff = { uri: expected, deviceId: active.id };
                     return finishTrack(uri, pending.track.durationMs);

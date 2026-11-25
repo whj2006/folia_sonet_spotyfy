@@ -68,6 +68,8 @@
 
 如果播放器在准备后续队列时已经暂停，`prepareNext` 可以返回 `'deferred'`，由 Folia 在确认恢复播放后重试。
 
+若外部播放器自己向系统发布播放卡片，它通过 `externalPlayback.publishesSystemMediaSession` 声明。应用用 `omni.externalPlayerPublishesSystemMediaSession(song)` 查询当前外部播放来源。返回 `true` 时，安卓停止发布 Folia 的系统卡片，曲目与歌词继续跟随外部播放器。
+
 ## 6. 歌词契约
 
 - `getLyrics(song, { userId?, extensionHooks? })` 回 `OmniLyricsResult`（`types:174-182`）：

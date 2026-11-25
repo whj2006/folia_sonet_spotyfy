@@ -363,6 +363,7 @@ class FoliaPlaybackService : android.app.Service() {
      * 不会经过 onCreate，MediaSession 会是 null（通知上的控制项也就没了）。
      */
     private fun ensureMediaSession() {
+        if (systemCardSuppressed) return
         if (mediaSession != null) {
             return
         }
@@ -625,6 +626,19 @@ class FoliaPlaybackService : android.app.Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val stopping = intent?.action == ACTION_STOP_FOREGROUND
+        if (stopping || systemCardSuppressed) {
+            // A queued service start still needs to meet Android's foreground deadline.
+            if (!stopping && !foregrounded) promoteToForeground()
+            beginDispatch()
+            playConfirmPending = false
+            mainHandler.removeCallbacks(playConfirmCheck)
+            if (stopSelfResult(startId)) {
+                mediaSession?.setActive(false)
+                stopForegroundCompat()
+            }
+            return START_NOT_STICKY
+        }
         // 无条件先兑现一次前台化：startForegroundService 开的那道 5 秒倒计时**不看 intent**，
         // 而服务已经存在时 onCreate 不会再跑（promoteToForeground 里那句「已前台就返回」
         // 让它几乎没有开销）。放在 action 判断里面的话，一条没带 action 的
@@ -717,11 +731,6 @@ class FoliaPlaybackService : android.app.Service() {
                         // 只按缓存重建 metadata 与 PlaybackState，不动前台化状态。
                         applyMetadata()
                         applyPlaybackState()
-                    }
-                    ACTION_STOP_FOREGROUND -> {
-                        stopForegroundCompat()
-                        stopSelf()
-                        return START_NOT_STICKY
                     }
                     else -> {
                     }
@@ -1310,8 +1319,9 @@ class FoliaPlaybackService : android.app.Service() {
      */
     private fun scheduleSkipFallback(direction: Int) {
         val before = lastMetadataAtMs
+        val generation = dispatchGeneration
         mainHandler.postDelayed({
-            if (lastMetadataAtMs != before) return@postDelayed
+            if (snapshotSource !== this || generation != dispatchGeneration || lastMetadataAtMs != before) return@postDelayed
             // 播放器壳子不在（WebView 从没起来过 / Bridge 已销毁）：镜像也没处换源，只能等 JS。
             // 注意判的是 hasPlayer 而不是 hasActiveMedia —— 当前这首走 <audio> 时原生手上
             // 没东西，但照样能 prepare 一条镜像地址接管播放。
@@ -1500,7 +1510,9 @@ class FoliaPlaybackService : android.app.Service() {
              * 与下面「重试也拿不到地址」那条对齐：回执 + 按设置决定跳不跳。
              */
             Log.w(TAG, "解析地址失败：队列条目身份不全 songKey=" + songKey)
-            mainHandler.post { onMirrorEntryFailed(songKey) }
+            mainHandler.post {
+                if (generation == dispatchGeneration) onMirrorEntryFailed(songKey)
+            }
             return
         }
         BackgroundWork.io("resolve-url") {
@@ -1605,6 +1617,7 @@ class FoliaPlaybackService : android.app.Service() {
 
     /** 前台失败交回 JS；后台只由原生决定，醒来时不能再重放撤回跳过（#172）。 */
     private fun onMirrorEntryFailed(songKey: String) {
+        if (systemCardSuppressed || snapshotSource !== this) return
         // 失败后仍保留目标身份到下一次派发，旧媒体快照不能把失败目标的游标拉回。
         val settings = top.izuna.foliamajor.settings.FoliaSettingsStore.get(this)
         val policy = top.izuna.foliamajor.player.nativeFailurePolicy(appUiVisible,
@@ -1759,6 +1772,8 @@ class FoliaPlaybackService : android.app.Service() {
     }
 
     private fun nativePlayMirrorEntry(entry: org.json.JSONObject, url: String): Boolean {
+        if (systemCardSuppressed || snapshotSource !== this) return false
+        val generation = dispatchGeneration
         val songKey = entry.optString("songKey", "")
         /*
          * 交叉淡化：正在出声、换的是另一首、设置里开着，就走两台播放器的交叉。
@@ -1769,7 +1784,9 @@ class FoliaPlaybackService : android.app.Service() {
                 top.izuna.foliamajor.player.FoliaNativePlayerPlugin.crossfadeFromSystem(url, songKey, fadeMs)
         if (!crossfaded && !top.izuna.foliamajor.player.FoliaNativePlayerPlugin.prepareFromSystem(url, songKey)) {
             Log.w(TAG, "原生播放器不在，地址装不上 songKey=" + songKey)
-            mainHandler.post { onMirrorEntryFailed(songKey) }
+            mainHandler.post {
+                if (generation == dispatchGeneration) onMirrorEntryFailed(songKey)
+            }
             return false
         }
         // prepare 受理不等于真的出声；连续失败计数由真实 playing 后再清零。
@@ -1991,6 +2008,7 @@ class FoliaPlaybackService : android.app.Service() {
             Log.e(TAG, "startForeground failed; keeping the service alive without it", error)
             return
         }
+        if (systemCardSuppressed) return
         // 心跳中断时 session 被撤过（withdrawMediaNotification）：重新拉起来，
         // 否则 MediaStyle 通知挂在一只失活的 session 上，按钮全是死键。
         if (mediaSession?.isActive() == false) {
@@ -2033,6 +2051,7 @@ class FoliaPlaybackService : android.app.Service() {
      * 记下来，等 promoteToForeground() 再贴。
      */
     private fun publishNotification() {
+        if (systemCardSuppressed) return
         try {
             cachedNotification = buildForegroundNotification()
             if (foregrounded) {
@@ -2755,6 +2774,13 @@ class FoliaPlaybackService : android.app.Service() {
     }
 
     companion object {
+        @Volatile
+        private var systemCardSuppressed = false
+
+        fun suppressSystemCardUpdates(suppressed: Boolean) {
+            systemCardSuppressed = suppressed
+        }
+
         @Volatile
         var appUiVisible = false
 

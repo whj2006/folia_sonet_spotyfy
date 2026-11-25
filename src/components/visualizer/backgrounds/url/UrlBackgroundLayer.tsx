@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import type { UrlBackgroundItem } from '../../../../types';
 import { sanitizeUrlBackgroundItem } from '../../../../utils/urlBackground';
+import { useFirstFrameDrawn } from '../../styleTransition/firstFrame';
 
 // src/components/visualizer/backgrounds/url/UrlBackgroundLayer.tsx
 // Renders a webpage as background via iframe.
@@ -25,6 +26,10 @@ const UrlBackgroundLayer: React.FC<UrlBackgroundLayerProps> = ({
 
     const containerRef = useRef<HTMLDivElement>(null);
     const [ready, setReady] = useState(false);
+    const reportDrawn = useFirstFrameDrawn();
+    useEffect(() => {
+        if (!selectedItem?.url) reportDrawn();
+    }, [reportDrawn, selectedItem]);
 
     // Defer iframe rendering until container has non-zero dimensions.
     // This prevents embedded page scripts from initialising with a 0x0 canvas/viewport,
@@ -72,6 +77,8 @@ const UrlBackgroundLayer: React.FC<UrlBackgroundLayerProps> = ({
                     }}
                     sandbox="allow-scripts"
                     allowFullScreen
+                    onLoad={reportDrawn}
+                    onError={reportDrawn}
                 />
             )}
             {/* Semi-transparent overlay to ensure lyrics readability */}

@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
     skip: vi.fn(), localAudio: vi.fn(), audio: vi.fn(), native: vi.fn(), position: vi.fn(),
     prepare: vi.fn(), seek: vi.fn(), setVolume: vi.fn(), catalog: vi.fn(), persist: vi.fn(), canPlay: vi.fn(), play: vi.fn(),
     save: vi.fn(), queueRead: { current: null as null | (() => Promise<unknown>) },
+    externalPublishesSystemMedia: vi.fn(),
 }));
 vi.mock('react', async original => ({ ...await original<typeof React>(),
     useEffect: (effect: () => unknown) => { h.effects.push(effect); },
@@ -56,7 +57,12 @@ vi.mock('@/components/app/playback/source/songAudioSource', () => ({ loadOnlineS
 vi.mock('@/services/onlineMusic/resourceCache', () => ({ getCachedSongCoverUrl: async () => null, getSongCacheWithLegacyMigration: async () => null }));
 vi.mock('@/utils/onlineLyricsState', () => ({ loadOnlineLyricsState: async () => null, resolveOnlineLyrics: () => null }));
 vi.mock('@/services/onlinePlayback', () => ({ applyOnlineAudioSourceMetadata: (song: SongResult) => song }));
-vi.mock('@/services/onlineMusic/omni', () => ({ omni: { canPlaySong: h.canPlay, canPlayExternally: () => false, getLyrics: async () => ({ lyrics: null }) } }));
+vi.mock('@/services/onlineMusic/omni', () => ({ omni: {
+    canPlaySong: h.canPlay,
+    canPlayExternally: () => false,
+    externalPlayerPublishesSystemMediaSession: h.externalPublishesSystemMedia,
+    getLyrics: async () => ({ lyrics: null }),
+} }));
 vi.mock('@/services/hifi/hifiPlayback', () => ({ releaseUnclaimedHifiTrack: vi.fn(), hifiRouteFor: () => 'web' }));
 vi.mock('@/i18n/config', () => ({ default: { t: (key: string) => key, on: () => {}, language: 'en' } }));
 
@@ -102,6 +108,7 @@ beforeEach(() => {
     vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn(), visibilityState: 'visible' });
     vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
     h.catalog.mockResolvedValue({ entities: [], assignments: [] }); h.canPlay.mockReturnValue(true);
+    h.externalPublishesSystemMedia.mockReturnValue(false);
     makeSongCurrent(null); setAudioSrc(null); cancelSessionResume(); ref.current = null;
     h.cache.set('last_song', song); h.cache.set('last_queue', [song]);
     h.native.mockResolvedValue(null); h.position.mockResolvedValue({ positionSec: 47, durationSec: 120, savedAt: 1000 });
@@ -335,6 +342,18 @@ describe('#410 会话位置的一次性交接', () => {
         restore(); await flush(); expect(h.catalog).toHaveBeenCalledTimes(1);
         startPlay(); makeSongCurrent(song); catalog.resolve({ entities: [], assignments: [] }); await flush();
         expect(h.persist).not.toHaveBeenCalled(); expect(h.localAudio).not.toHaveBeenCalled();
+    });
+    it('优先恢复外部播放器会话的新曲目和队列', async () => {
+        const companion = { ...song, id: 'companion', name: 'Companion', sourceRef: { kind: 'online', providerId: 'bodian', mediaId: 'companion' } } satisfies SongResult;
+        const added = { ...song, id: 'added', name: 'Added', sourceRef: { kind: 'online', providerId: 'bodian', mediaId: 'added' } } satisfies SongResult;
+        h.externalPublishesSystemMedia.mockImplementation(target => target === companion);
+        h.cache.set('last_song', companion);
+        h.cache.set('last_queue', [song, companion, added]);
+        h.native.mockResolvedValue({ fromDisk: true, hasSong: true, index: 0, songKey, durationMs: 120000,
+            entries: [song, companion].map(track => ({ songKey: getPlaybackSongKey(track), title: track.name })) });
+        restore(); await flush();
+        expect(usePlaybackStore.getState().currentSong?.id).toBe(companion.id);
+        expect(usePlaybackStore.getState().playQueue.map(track => track.id)).toEqual([song.id, companion.id, added.id]);
     });
     it.each(['matched', 'mismatch', 'unplayable fallback'])('fromDisk 冷启动：%s 只取最终可播曲目的位置', async mode => {
         const oldSong: SongResult = { ...song, id: 'old', name: 'Old', sourceRef: { kind: 'online', providerId: 'bodian', mediaId: 'old' } };

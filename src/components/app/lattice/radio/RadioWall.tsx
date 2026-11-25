@@ -58,6 +58,9 @@ type RadioWallProps = {
     onSeek: (time: number) => void;
     onOpenPlayer: () => void;
     onBack: () => void;
+    opensInPlace?: boolean;
+    isInteractive?: boolean;
+    onVisualReadyChange?: (ready: boolean) => void;
 };
 
 const OPENING_STAGGER_S = 0.08;
@@ -122,6 +125,9 @@ export default function RadioWall({
     onSeek,
     onOpenPlayer,
     onBack,
+    opensInPlace = false,
+    isInteractive = true,
+    onVisualReadyChange,
 }: RadioWallProps) {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
@@ -248,34 +254,39 @@ export default function RadioWall({
     // 被键盘聚焦的卡翻牌销毁、焦点落回 body 时也收回来。
     useEffect(() => {
         const container = containerRef.current;
-        if (!container) return;
+        if (!isInteractive || !container) return;
         // 在墙面工具面板里用键盘切形态时焦点还在面板上（.lattice-tools），不抢；别处（播放页的胶囊、空白处）照旧接过来。
         const active = document.activeElement;
         if (active?.closest('.lattice-tools') || container.contains(active)) return;
         container.focus({ preventScroll: true });
-    }, []);
+    }, [isInteractive]);
     useEffect(() => {
-        if (document.activeElement === document.body) containerRef.current?.focus({ preventScroll: true });
-    }, [cards]);
+        if (isInteractive && document.activeElement === document.body) containerRef.current?.focus({ preventScroll: true });
+    }, [cards, isInteractive]);
 
     const handoff = useRadioWallHandoff({ containerRef, measured: size !== null });
     const dealt = metrics !== null && !handoff.holdsDeal;
     // 打开电台墙时整行一张张浮上来；之后补的卡随轨道从界外滑进来。挂上之后这一项就不再读。
-    const [opening, setOpening] = useState(true);
+    const [opening, setOpening] = useState(!opensInPlace);
     useEffect(() => {
         if (dealt) setOpening(false);
     }, [dealt]);
     // 这一波还没跑完（见 OPENING_SETTLE_MS）。降低动态效果时没有这一波，一发出来就算完。
-    const [entering, setEntering] = useState(true);
+    const [entering, setEntering] = useState(!opensInPlace);
     useEffect(() => {
-        if (!dealt) return;
+        if (!dealt || !entering) return;
         if (reducedMotion) {
             setEntering(false);
             return;
         }
         const timer = window.setTimeout(() => setEntering(false), OPENING_SETTLE_MS);
         return () => window.clearTimeout(timer);
-    }, [dealt, reducedMotion]);
+    }, [dealt, entering, reducedMotion]);
+    useLayoutEffect(() => {
+        if (!dealt || !onVisualReadyChange) return;
+        onVisualReadyChange(true);
+        return () => onVisualReadyChange(false);
+    }, [dealt, onVisualReadyChange]);
 
     // ---------- 浏览：拖动 ----------
     const dragRef = useRef<DragState | null>(null);
@@ -469,7 +480,7 @@ export default function RadioWall({
     const entryFor = (card: RadioCardModel, index: number): RadioCardEntry => {
         if (opening || !metrics) return { kind: 'opening', delay: index * OPENING_STAGGER_S };
         // 一直在这一行里、只是先前在窗口外没挂的卡（浏览时走进窗口）直接出现；新补的卡淡入。
-        return before?.positions.has(card.key) ? { kind: 'appear' } : { kind: 'deal' };
+        return (opensInPlace && before === null) || before?.positions.has(card.key) ? { kind: 'appear' } : { kind: 'deal' };
     };
 
     return (

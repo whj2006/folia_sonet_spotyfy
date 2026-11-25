@@ -8,6 +8,7 @@ import { RotateCcw } from 'lucide-react';
 import { Tooltip } from '../../modal/settings/kit/Tooltip';
 import { SettingsKitThemeContext } from '../../modal/settings/kit/kitTheme';
 import { useElementWidth } from '../../../hooks/useElementWidth';
+import { isCapacitorAndroid } from '../../../platform/runtime';
 import { DEFAULT_MONET_TUNING } from '../../../types';
 import { colorWithAlpha } from '../../../utils/visualizer/colorMix';
 import { Button } from '../../ui';
@@ -408,7 +409,7 @@ const VisualizerMonet: React.FC<VisualizerMonetProps> = (props) => {
                                 />
                             </motion.div>
 
-                            {descriptionVisibility !== 'hidden' && (
+                            {descriptionVisibility !== 'hidden' && (isPreviewMode || !isCapacitorAndroid()) && (
                                 <motion.div
                                     key={`desc-${introKey}`}
                                     initial={{ opacity: 0, scale: 0.9, y: 10 }}

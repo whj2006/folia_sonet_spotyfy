@@ -55,6 +55,9 @@ type PosterWallProps = {
     onSeek: (time: number) => void;
     onOpenPlayer: () => void;
     onBack: () => void;
+    opensInPlace?: boolean;
+    isInteractive?: boolean;
+    onVisualReadyChange?: (ready: boolean) => void;
 };
 
 
@@ -114,6 +117,9 @@ export default function PosterWall({
     onSeek,
     onOpenPlayer,
     onBack,
+    opensInPlace = false,
+    isInteractive = true,
+    onVisualReadyChange,
 }: PosterWallProps) {
     countRender('PosterWall');
     const containerRef = useRef<HTMLDivElement>(null);
@@ -135,12 +141,17 @@ export default function PosterWall({
     // drawn until the camera is on the tile and the tile is grown (`opened`), and the posters
     // of the render that draws it first mounted as they are drawn (`hasDrawnRef`).
     const isReturn = startTileId !== null;
-    const [entranceDone, setEntranceDone] = useState(isReturn);
+    const [entranceDone, setEntranceDone] = useState(isReturn || opensInPlace);
     const [opened, setOpened] = useState(!isReturn);
-    const hasDrawnRef = useRef(!isReturn);
+    const hasDrawnRef = useRef(!isReturn && !opensInPlace);
     useEffect(() => {
-        if (opened) hasDrawnRef.current = true;
-    }, [opened]);
+        if (measured && opened) hasDrawnRef.current = true;
+    }, [measured, opened]);
+    useLayoutEffect(() => {
+        if (!measured || !opened || !onVisualReadyChange) return;
+        onVisualReadyChange(true);
+        return () => onVisualReadyChange(false);
+    }, [measured, opened, onVisualReadyChange]);
     // Camera scale, mirrored into state only so posters can size their artwork. It follows the
     // width breakpoints, so this settles after the first measure and then only moves on a resize.
     const [cameraScale, setCameraScale] = useState(() => cameraRef.current.scale);
@@ -403,6 +414,7 @@ export default function PosterWall({
         worldRef,
         onBack,
         backEnabled,
+        isInteractive,
     });
     // Permanent identities for the two handlers every poster receives. An arrow per poster is
     // re-created on each wall render, which alone would defeat LatticePoster's memo and put all
@@ -498,8 +510,7 @@ export default function PosterWall({
             }}
             onClickCapture={onClickCapture}
         >
-            <div ref={worldRef} className="lattice-world" style={{ '--lattice-camera-scale': cameraScale } as CSSProperties}
-                data-playback-in-dock={!fitsPosterControls(viewportRef.current.width, cameraScale) || undefined}>
+            <div ref={worldRef} className="lattice-world" style={{ '--lattice-camera-scale': cameraScale } as CSSProperties}>
                 {/* The explore wall's headings: tiles of the wall that are no posters. */}
                 {drawn.headings.map(heading => {
                     const section = wallLayout.sections[heading.section];

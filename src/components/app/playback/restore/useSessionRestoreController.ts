@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { getFromCache, getLocalSongs } from '../../../../services/db';
 import { getLocalLibraryCatalogSnapshot } from '../../../../services/localLibraryEntityRepository';
+import { omni } from '../../../../services/onlineMusic/omni';
 import { buildLocalQueue } from '../../../../services/playbackAdapters';
 import { prefetchNearbySongs } from '../../../../services/prefetchService';
 import { reportYieldedQueue, wholeQueueWritesSoFar } from '../../../../services/wholeQueueWrites';
@@ -197,6 +198,9 @@ export function useSessionRestoreController({
                 const signedOut = (song: SongResult) => keepSongsOfProvidersStanding([song], providerDropsAtStart).length === 0;
                 let lastSong = await getFromCache<SongResult>('last_song');
                 let lastQueue = await getFromCache<SongResult[]>('last_queue');
+                // While a companion owns the system card, Folia only writes its session to the Web cache.
+                const diskNative = native?.fromDisk && !(lastSong && omni.externalPlayerPublishesSystemMediaSession(lastSong))
+                    ? native : null;
                 report.push(`库:${lastSong ? '有歌' : '无歌'} q=${lastQueue?.length ?? 0}`);
                 /** 原生快照里那份「听到哪儿」，只在与当前曲对得上时才算数。 */
                 let nativeResumeSec = 0;
@@ -206,7 +210,7 @@ export function useSessionRestoreController({
                  * 本地那份可能只写进去一半：划掉后台时系统的回收不等 IndexedDB 提交。
                  * 原生那份是每次切歌、每十秒写盘的，缺什么就用它补什么。
                  */
-                const nativeEntries = native?.fromDisk ? native.entries ?? [] : [];
+                const nativeEntries = diskNative?.entries ?? [];
                 let queueFromNative = false;
                 let songFromNative = false;
                 if (nativeEntries.length > 0 && (!lastQueue?.length || !lastSong)) {
@@ -252,9 +256,9 @@ export function useSessionRestoreController({
                  * 于是恢复出来「队列顺序对、当前这首不对、秒数也就跟着对不上」：原生快照里
                  * 的 songKey 才是进程被收走那一刻真正在放的。
                  */
-                if (!songFromNative && native?.fromDisk && native.hasSong && lastQueue?.length) {
-                    const entry = native.entries?.[native.index];
-                    const nativeKey = native.songKey || entry?.songKey || '';
+                if (!songFromNative && diskNative?.hasSong && lastQueue?.length) {
+                    const entry = diskNative.entries?.[diskNative.index];
+                    const nativeKey = diskNative.songKey || entry?.songKey || '';
                     const fromNative = (nativeKey
                         ? lastQueue.find(song => getPlaybackSongKey(song) === nativeKey)
                         : undefined)
@@ -278,12 +282,12 @@ export function useSessionRestoreController({
                  * 位置：原生那份每十秒连同秒数一起落盘，进程被收走之后它是唯一还在的
                  * 「听到哪儿」。只认同一首，否则会把上一首的秒数安到这一首上。
                  */
-                if (native?.fromDisk && native.hasSong && lastSong) {
-                    const nativeKey = native.songKey || native.entries?.[native.index]?.songKey || '';
+                if (diskNative?.hasSong && lastSong) {
+                    const nativeKey = diskNative.songKey || diskNative.entries?.[diskNative.index]?.songKey || '';
                     const sameSong = nativeKey ? nativeKey === getPlaybackSongKey(lastSong) : songFromNative;
                     if (sameSong) {
-                        nativeResumeSec = Math.max(0, (native.positionMs || 0) / 1000);
-                        nativeResumeDurationSec = Math.max(0, (native.durationMs || 0) / 1000);
+                        nativeResumeSec = Math.max(0, (diskNative.positionMs || 0) / 1000);
+                        nativeResumeDurationSec = Math.max(0, (diskNative.durationMs || 0) / 1000);
                         report.push(`原生位置:${Math.round(nativeResumeSec)}`);
                     }
                 }

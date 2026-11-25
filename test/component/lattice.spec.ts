@@ -512,7 +512,7 @@ test('touch taps reveal and dismiss chrome, while a touch drag leaves it collaps
 
 test('the wall buttons and playback controls work in one tap on a narrow touch screen', async ({ mount, page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const wall = await mount('lattice', { withNowPlayingCard: true });
+    const wall = await mount('lattice', { withNowPlayingCard: true, withLyrics: true });
     await settle(page);
     const tools = wall.locator('.lattice-tools[data-lattice-phone-dock]');
     const locate = tools.locator('[data-grid-locate]');
@@ -560,7 +560,12 @@ test('the wall buttons and playback controls work in one tap on a narrow touch s
         const { useLatticeSettingsStore } = await import(settingsPath);
         useLatticeSettingsStore.getState().handleSetWallZoom(0.45);
     });
-    await expect(wall.locator('.lattice-poster.is-current .lattice-chrome')).toBeHidden();
+    const poster = wall.locator('.lattice-poster.is-current.is-expanded');
+    await expect(poster.locator('.lattice-poster-controls')).toHaveCSS('opacity', '1');
+    await poster.getByRole('button', { name: 'Next track', exact: true }).click();
+    await expect(poster).toHaveAttribute('aria-label', 'Poster 1 · Artist');
+    await expect(poster.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await expect(poster.getByRole('slider')).toBeVisible();
     await expect(wall.locator('.compact-capsule')).toBeVisible();
 });
 

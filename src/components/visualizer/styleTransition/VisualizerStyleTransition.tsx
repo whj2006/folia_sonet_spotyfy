@@ -67,6 +67,7 @@ interface StyleLayerProps {
     transition: LayerTransition | null;
     onLeft: (key: number) => void;
     onStart: (key: number) => void;
+    onVisualReady?: () => void;
     children: React.ReactNode;
 }
 
@@ -77,7 +78,7 @@ interface StyleLayerProps {
  * back button and the player panel guide. At rest the box has no opacity, filter or transform, so it
  * groups nothing: the style's layers stack with the stage layers as they did without it.
  */
-const StyleLayer: React.FC<StyleLayerProps> = ({ style, transition, onLeft, onStart, children }) => {
+const StyleLayer: React.FC<StyleLayerProps> = ({ style, transition, onLeft, onStart, onVisualReady, children }) => {
     const ref = useRef<HTMLDivElement | null>(null);
     useLayerAnimation(ref, style, transition, onLeft, holdTurns);
     const { key, leaving } = style;
@@ -96,19 +97,29 @@ const StyleLayer: React.FC<StyleLayerProps> = ({ style, transition, onLeft, onSt
         };
     }, [startsSwitch]);
     const claimed = useRef(false);
+    const mounted = useRef(true);
+    const reported = useRef(false);
+    useLayoutEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
     const firstFrame = useMemo<FirstFrameReport>(() => ({
         claim: () => {
             claimed.current = true;
         },
         drawn: () => {
             if (startsRef.current) onStart(key);
+            if (mounted.current && !reported.current && onVisualReady) {
+                reported.current = true;
+                onVisualReady();
+            }
         },
-    }), [onStart, key]);
+    }), [onStart, onVisualReady, key]);
     // After the style's own layout effects, before the page is painted: a style that does not say when
     // it has drawn is ready now.
     useLayoutEffect(() => {
-        if (!claimed.current && startsRef.current) onStart(key);
-    }, [onStart, key]);
+        if (!claimed.current) firstFrame.drawn();
+    }, [firstFrame]);
 
     return (
         <div ref={ref} className="absolute inset-0" style={{ pointerEvents: 'none' }} inert={leaving} data-visualizer-style={style.value}>
@@ -125,9 +136,10 @@ interface VisualizerStyleTransitionProps {
     /** The transition a switch plays, or null to cut. */
     transition: LayerTransition | null;
     renderStyle: (mode: VisualizerMode) => React.ReactNode;
+    onVisualReady?: () => void;
 }
 
-const VisualizerStyleTransition: React.FC<VisualizerStyleTransitionProps> = ({ styleSwitch, transition, renderStyle }) => {
+const VisualizerStyleTransition: React.FC<VisualizerStyleTransitionProps> = ({ styleSwitch, transition, renderStyle, onVisualReady }) => {
     const { styles, onLeft, onStart } = styleSwitch;
     const frameStyle = useContext(StyleFrameContext);
 
@@ -135,7 +147,7 @@ const VisualizerStyleTransition: React.FC<VisualizerStyleTransitionProps> = ({ s
     return (
         <>
             {styles.map(style => (
-                <StyleLayer key={style.key} style={style} transition={transition} onLeft={onLeft} onStart={onStart}>
+                <StyleLayer key={style.key} style={style} transition={transition} onLeft={onLeft} onStart={onStart} onVisualReady={onVisualReady}>
                     {frameStyle ? frameStyle(style.value, renderStyle(style.value)) : renderStyle(style.value)}
                 </StyleLayer>
             ))}

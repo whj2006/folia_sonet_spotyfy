@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Variants } from 'framer-motion';
+import { isCapacitorAndroid } from '../../../platform/runtime';
 import { useAppViewStore } from '../../../stores/useAppViewStore';
 import { readReducedMotion } from '../../../stores/useMotionSettingsStore';
 import { isFlightBackArmed } from './wallFlight';
@@ -30,12 +31,17 @@ const WALL_FADE_FOR_PAGE_SECONDS = 0.18;
  * reduced-motion setting.
  */
 export const WALL_LAYER: Variants = {
-    gone: (reducedMotion: boolean) => ({
-        opacity: 0,
-        transition: wallIsLeftForPage()
-            ? { duration: reducedMotion ? 0 : WALL_FADE_FOR_PAGE_SECONDS, ease: 'easeOut' }
-            : { duration: reducedMotion ? 0 : WALL_FADE_SECONDS, ease: 'easeIn' },
-    }),
+    gone: (reducedMotion: boolean) => {
+        // Android keeps the wall up until the lyrics have drawn, then replaces it in one frame.
+        // A partially transparent wall could otherwise outlive its player on a quick reversal.
+        const toAndroidPlayer = isCapacitorAndroid() && useAppViewStore.getState().view === 'player';
+        return {
+            opacity: 0,
+            transition: wallIsLeftForPage()
+                ? { duration: reducedMotion ? 0 : WALL_FADE_FOR_PAGE_SECONDS, ease: 'easeOut' }
+                : { duration: reducedMotion || toAndroidPlayer ? 0 : WALL_FADE_SECONDS, ease: 'easeIn' },
+        };
+    },
 };
 
 // How long after the wall has left for a collection's page the visualizer is put back. By then

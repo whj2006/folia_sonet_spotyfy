@@ -7,7 +7,6 @@ import type { AppPlaybackQueue } from './useAppPlaybackQueue';
 import { useCapacitorPlaybackBridge } from '../../../hooks/useCapacitorPlaybackBridge';
 import { useColorOsLyricFeed } from '../../../hooks/useColorOsLyricFeed';
 import { useElectronVideoExportController } from '../../../hooks/useElectronVideoExportController';
-import { useImmersiveLyricsBars } from '../../../hooks/useImmersiveLyricsBars';
 import { useLyriconFeed } from '../../../hooks/useLyriconFeed';
 import { useWallpaperCappellaImagesPublisher } from '../../../hooks/useWallpaperCappellaImagesPublisher';
 import { useLyricsWallpaperFeed } from '../../../hooks/useLyricsWallpaperFeed';
@@ -15,13 +14,16 @@ import { useMediaSessionBridge } from '../../../hooks/useMediaSessionBridge';
 import { useNavidromeScrobbleReporter } from '../../../hooks/useNavidromeScrobbleReporter';
 import { useScreenAwake } from '../../../hooks/useScreenAwake';
 import { useTranscodeFallback } from '../../../hooks/useTranscodeFallback';
+import { isCapacitorAndroid } from '../../../platform/runtime';
 import { getSongArtistLabel } from '../../../services/onlineMusic/songMetadata';
+import { getExternalSong } from '../../../services/onlineMusic/externalPlayback';
+import { omni } from '../../../services/onlineMusic/omni';
 import { loadOnlineSongLyrics } from '../../../services/onlinePlayback';
 import { nativePlaybackEngine } from '../../../services/playbackEngine/nativePlaybackEngine';
 import { useNativePlaybackRuntime } from '../../../services/playbackEngine/useNativePlaybackRuntime';
 import { currentTime } from '../../../stores/motionSignals';
 import { setStatusMessage as setStatusMsg } from '../../../stores/useStatusMessageStore';
-import { setDuration as setDurationInStore, setPlayerState as setPlayerStateInStore } from '../../../stores/usePlaybackStore';
+import { usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { PlayerState } from '../../../types';
 import { getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
 import { resolveLikeAvailability } from '../../../utils/playerLikeAvailability';
@@ -43,7 +45,6 @@ import { usePlaybackVisualizerBridge } from '../playback/bridges/usePlaybackVisu
 import { runTransportButtonAction, useTransportCommandRefs, type TransportButtonAction } from '../playback/bridges/useTransportCommandRefs';
 import { useRef, useCallback } from 'react';
 import type { SongResult } from '../../../types';
-import { usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { useSongThemeFollow } from '../../../hooks/useSongThemeFollow';
 import { readNativeQueueState, type NativeQueueState } from '../../../services/nativeQueueBridge';
 import { adoptNativePlaybackState } from '../playback/restore/adoptNativePlaybackState';
@@ -64,7 +65,7 @@ type Input =
 export const useAppPlaybackBridges = (model: Input) => {
     const {
         analyserRef, animationFrameRef, audioContextRef, audioRef, audioSrc, automix, automixEnabled,
-        cachePlayedOutRef, cachedCoverUrl, currentSong, currentView, cyclePlayerChromeVisibilityMode,
+        cachePlayedOutRef, cachedCoverUrl, currentSong, cyclePlayerChromeVisibilityMode,
         displayCoverUrl, displayPlayerState, displaySong, duration, effectiveLoopMode,
         effectiveLyricTimelineOffsetMs, gainNodeRef, getCoverUrl, getNowPlayingDisplayTime, getPlayerCapDisplayTime,
         getSyntheticStageLyricsTime, getTargetPlaybackVolume, handleLike, handleNextTrack, handlePrevTrack,
@@ -196,8 +197,13 @@ export const useAppPlaybackBridges = (model: Input) => {
         runTransportButtonAction({ ...transportCommandRefs, isNowPlayingControlDisabledRef, audioRef }, action);
     }, [audioRef, isNowPlayingControlDisabledRef, transportCommandRefs]);
 
+    const playbackRoute = usePlaybackStore(state => state.playbackRoute);
+    const companionSong = (playbackRoute === 'external' ? getExternalSong() : null) ?? displaySong;
+    const companionPublishesSystemMedia = companionSong !== null && omni.externalPlayerPublishesSystemMediaSession(companionSong);
     useMediaSessionBridge({
         audioRef,
+        // On Android either the native service or the companion owns the system card.
+        enabled: !isCapacitorAndroid(),
         // All three describe the DISPLAYED track, and that is the whole of the fix: the metadata,
         // the clock the position is read off, and the source the readiness guard compares against.
         // Pairing the displayed song with the ACTIVE deck put the outgoing track's title over the
@@ -262,6 +268,7 @@ export const useAppPlaybackBridges = (model: Input) => {
     };
     useCapacitorPlaybackBridge({
         currentSong: displaySong,
+        publishesSystemMedia: !companionPublishesSystemMedia,
         cachedCoverUrl: displayCoverUrl ?? cachedCoverUrl,
         playerState: displayPlayerState,
         mediaSessionPlayRef,
@@ -391,9 +398,6 @@ export const useAppPlaybackBridges = (model: Input) => {
         duration,
         playerState: displayPlayerState,
     });
-
-    // Android 专有：系统栏默认显示，只有可视化歌词页面才隐藏（判定在这里，原生只执行）。
-    useImmersiveLyricsBars(currentView);
 
     // Android 专有 + ColorOS 16+ 专有：把歌词写进 MediaMetadata["lyricInfo"]，
     // 交给系统锁屏 / AOD 歌词页原生渲染。不是那台机器时整条通道不启动（判定在原生侧）。

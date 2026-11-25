@@ -124,6 +124,7 @@ class FoliaPlaybackPlugin : Plugin() {
             return
         }
 
+        FoliaPlaybackService.suppressSystemCardUpdates(false)
         val intent = Intent(activity, FoliaPlaybackService::class.java)
         intent.setAction(FoliaPlaybackService.ACTION_UPDATE_METADATA)
         val title = call.getString("title")
@@ -397,6 +398,7 @@ class FoliaPlaybackPlugin : Plugin() {
 
     @PluginMethod
     fun stop(call: PluginCall) {
+        FoliaPlaybackService.suppressSystemCardUpdates(true)
         val activity = getActivity()
         // 服务没在跑就没什么可停的。注意这里原先会无条件 startService，
         // 于是「打开应用、还没有歌」也会把一个前台服务拉起来再停掉。

@@ -1227,6 +1227,10 @@ export const omni = {
         return canPlaySongExternally(song);
     },
 
+    externalPlayerPublishesSystemMediaSession(song: SongResult): boolean {
+        return getOnlineMusicProviderForSong(song)?.externalPlayback?.publishesSystemMediaSession === true;
+    },
+
     async playSongExternally(song: SongResult, startSec = 0, upcoming?: SongResult[]): Promise<void> {
         const provider = providerForSong(song);
         const playback = provider.externalPlayback;

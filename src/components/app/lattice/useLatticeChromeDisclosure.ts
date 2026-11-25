@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import { useMediaQuery } from '../../../hooks/useMediaQuery';
 
 // src/components/app/lattice/useLatticeChromeDisclosure.ts
 // Mouse hover, keyboard focus and touch taps reveal details without treating a pan as a tap.
@@ -16,17 +17,7 @@ export function useLatticeChromeDisclosure(expanded: boolean) {
     const [hovered, setHovered] = useState(false);
     const [touchOpen, setTouchOpen] = useState(false);
     const [keyboardFocus, setKeyboardFocus] = useState(false);
-    // 初值按「有鼠标」给：桌面不受影响，触屏在挂载后第一次 effect 里就会被翻成 false。
-    const [canHover, setCanHover] = useState(true);
-
-    useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-        const query = window.matchMedia(FULL_SIZE_HOVER_QUERY);
-        const apply = () => setCanHover(query.matches);
-        apply();
-        query.addEventListener('change', apply);
-        return () => query.removeEventListener('change', apply);
-    }, []);
+    const alwaysRevealed = !useMediaQuery(FULL_SIZE_HOVER_QUERY);
 
     useEffect(() => {
         if (!expanded) setTouchOpen(false);
@@ -40,11 +31,9 @@ export function useLatticeChromeDisclosure(expanded: boolean) {
         return () => document.removeEventListener('pointerdown', dismiss);
     }, [touchOpen]);
 
-    // 窄窗口和触屏设备的控制条常亮。
-    const alwaysRevealed = !canHover;
-
     return {
         articleRef,
+        alwaysRevealed,
         // Pointer hover is tracked here already, so the poster's own lift reads it rather than
         // running a second gesture; touch pointers are filtered out below, as they must be.
         hovered,

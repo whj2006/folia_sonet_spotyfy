@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installBaseState, localImportFixture, mockNeteaseApi, openApp, svgDataUrl } from './helpers/appFixtures';
+import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY } from '../helpers/appState';
 
 // test/ui/wallHandoff.spec.ts
 // 翻牌交接（设计稿 §7「进入队列」：资料库墙 bravais ↔ Lattice）在真实应用里的接缝：
@@ -65,7 +66,7 @@ const seedQueue = (page: Page) => page.evaluate(async (covers) => {
     usePlaybackStore.setState({ playQueue: queue, currentSong: queue[0] });
 }, Array.from({ length: 24 }, (_, index) => svgDataUrl(String(index + 1), `hsl(${(index * 37) % 360} 60% 42%)`)));
 
-const setView = (page: Page, view: 'home' | 'lattice') => page.evaluate(async (next) => {
+const setView = (page: Page, view: 'home' | 'lattice' | 'player') => page.evaluate(async (next) => {
     const path = '/src/stores/useAppViewStore.ts';
     const { useAppViewStore } = await import(/* @vite-ignore */ path);
     useAppViewStore.getState().setView(next);
@@ -292,6 +293,85 @@ test('[grid] entering and leaving Lattice keeps the old fade and never starts a 
     const samples = await stopSampling(page);
     expect(samples.every(sample => sample.homeRole === null && sample.latticeRole === null)).toBe(true);
     expect(await page.locator('[data-wall-handoff]').count()).toBe(0);
+});
+
+test('[android] backing out of an unopened wall keeps the player and its system bars', async ({ page }) => {
+    type AndroidTestWindow = Window & { __immersiveCalls: boolean[] };
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(({ appVersion, guideVersionKey }) => {
+        localStorage.setItem('visualizer_mode', 'still');
+        localStorage.setItem('library_suite', 'grid');
+        localStorage.setItem('theme_auto_generate_enabled.v2', 'false');
+        localStorage.setItem('folia_free_software_notice_seen', '1');
+        localStorage.setItem('folia_last_seen_guide_version', appVersion);
+        localStorage.setItem(guideVersionKey, appVersion);
+        localStorage.setItem('folia_sign_in_spotlight_done', '1');
+        localStorage.setItem('test_build_notice_dismissed_version', appVersion);
+        localStorage.setItem('playback_entry_view', 'stay');
+        localStorage.setItem('playback_entry_view_chosen', 'true');
+        localStorage.setItem('library_suite_prompt_seen', 'true');
+        const android = window as unknown as AndroidTestWindow;
+        android.__immersiveCalls = [];
+        Object.assign(android, {
+            CapacitorCustomPlatform: { name: 'android' },
+            Capacitor: {
+                PluginHeaders: [{ name: 'FoliaNative', methods: [{ name: 'setImmersive', rtype: 'promise' }] }],
+                nativePromise: (_plugin: string, method: string, options: { immersive: boolean }) => {
+                    if (method === 'setImmersive') android.__immersiveCalls.push(options.immersive);
+                    return Promise.resolve({});
+                },
+            },
+        });
+    }, { appVersion: APP_VERSION, guideVersionKey: GUIDE_VERSION_STORAGE_KEY });
+    let releaseChunk: () => void = () => undefined;
+    const chunkGate = new Promise<void>(resolve => { releaseChunk = resolve; });
+    let signalRequest: () => void = () => undefined;
+    const requested = new Promise<void>(resolve => { signalRequest = resolve; });
+    await page.route(url => url.pathname === '/src/components/app/lattice/Lattice.tsx', async route => {
+        signalRequest();
+        await chunkGate;
+        await route.continue();
+    });
+    try {
+        await mockNeteaseApi(page, 'guest');
+        await openApp(page);
+        await seedQueue(page);
+        await setView(page, 'player');
+        const style = page.locator('[data-visualizer-style="still"]');
+        const layer = page.locator('[data-wall-handoff-layer="lattice"]');
+        await expect(style).toBeVisible();
+        const immersiveCalls = () => page.evaluate(() => (window as unknown as AndroidTestWindow).__immersiveCalls);
+        await expect.poll(async () => (await immersiveCalls()).at(-1)).toBe(true);
+        const before = await immersiveCalls();
+
+        await page.evaluate(() => {
+            const state = window.history.state as { appHistorySession?: string } | null;
+            const shared = { appHistorySession: state?.appHistorySession, search: null, collection: null };
+            window.history.replaceState({ ...shared, view: 'player', appHistoryIndex: 0 }, '', '#player');
+            window.history.pushState({ ...shared, view: 'lattice', appHistoryIndex: 1 }, '', '#lattice');
+        });
+        await setView(page, 'lattice');
+        await requested;
+        await expect(layer).toBeHidden();
+        await expect(style).toBeVisible();
+        await expect(page.locator('[data-folia-keyboard-window="true"]')).toHaveCount(0);
+
+        const handled = await page.evaluate(async () => {
+            const path = '/src/utils/keyboardTargets.ts';
+            const { markNativeBackKey } = await import(/* @vite-ignore */ path);
+            const back = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+            markNativeBackKey(back);
+            return !window.dispatchEvent(back);
+        });
+        expect(handled).toBe(true);
+        await expect(page).toHaveURL(/#player$/);
+        await expect(layer).toBeHidden();
+        await expect(style).toBeVisible();
+        await expect(layer).toHaveCount(0);
+        expect(await immersiveCalls()).toEqual(before);
+    } finally {
+        releaseChunk();
+    }
 });
 
 test('[bravais] entering Lattice from the playing focus card lands Lattice\'s open poster on that card', async ({ page }) => {

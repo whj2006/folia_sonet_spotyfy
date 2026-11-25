@@ -18,6 +18,7 @@ import {
     type WallDirection,
 } from '../../wall/wallNavigation';
 import { hasBlockingWindow } from '../../../utils/keyboardTargets';
+import { useAppViewStore } from '../../../stores/useAppViewStore';
 import { useLatticePosterSelection } from './useLatticePosterSelection';
 import type { LatticeTile } from './latticeModel';
 import type { ActiveLatticePoster } from './useLatticePlaybackFocus';
@@ -50,6 +51,7 @@ type WallKeyboardFocusOptions = {
      * ——两面墙同时在场时只有一面该响应一次返回。
      */
     backEnabled?: boolean;
+    isInteractive: boolean;
 };
 
 export const useWallKeyboardFocus = ({
@@ -66,6 +68,7 @@ export const useWallKeyboardFocus = ({
     worldRef,
     onBack,
     backEnabled = true,
+    isInteractive,
 }: WallKeyboardFocusOptions) => {
     const [selection, setSelection] = useLatticePosterSelection(tiles, layout);
     const focused = selection?.instance ?? null;
@@ -140,8 +143,9 @@ export const useWallKeyboardFocus = ({
     // 于是返回在墙上等于「没人接管」，App 直接退到后台。这里补上同一级阶梯。真实键盘的 Esc 仍先由
     // onKeyDown 处理（它 preventDefault 过，这里因 defaultPrevented 跳过）。
     useEffect(() => {
-        if (!backEnabled) return undefined;
+        if (!backEnabled || !isInteractive) return undefined;
         const handleWindowKeyDown = (event: KeyboardEvent) => {
+            if (useAppViewStore.getState().view !== 'lattice') return;
             if (event.defaultPrevented || event.isComposing || event.repeat) return;
             if (event.key !== 'Escape') return;
             if (hasBlockingWindow()) return;
@@ -149,7 +153,7 @@ export const useWallKeyboardFocus = ({
         };
         window.addEventListener('keydown', handleWindowKeyDown);
         return () => window.removeEventListener('keydown', handleWindowKeyDown);
-    }, [backEnabled, handleEscape]);
+    }, [backEnabled, handleEscape, isInteractive]);
 
     const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
         if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -191,7 +195,7 @@ export const useWallKeyboardFocus = ({
         // pending focus: the cull may change again before the frame below (the camera follows a
         // grown card that was re-seated), and that run of this effect no longer sees a new list.
         if (focused && queueChanged && focusWithinRef.current) pendingFocusRef.current = true;
-        if (!focused || !pendingFocusRef.current) return;
+        if (!isInteractive || !focused || !pendingFocusRef.current) return;
         let timer: ReturnType<typeof setTimeout> | null = null;
         const frame = requestAnimationFrame(() => {
             timer = setTimeout(() => {
@@ -207,12 +211,12 @@ export const useWallKeyboardFocus = ({
             cancelAnimationFrame(frame);
             if (timer !== null) clearTimeout(timer);
         };
-    }, [focused, instances, tiles, worldRef]);
+    }, [focused, instances, isInteractive, tiles, worldRef]);
 
     // The field itself has to hold focus, or arrow keys never reach this handler.
     useEffect(() => {
-        containerRef.current?.focus({ preventScroll: true });
-    }, [containerRef]);
+        if (isInteractive) containerRef.current?.focus({ preventScroll: true });
+    }, [containerRef, isInteractive]);
 
     return { focused, setFocused, handleKeyDown, handleFocusCapture, handleBlurCapture };
 };

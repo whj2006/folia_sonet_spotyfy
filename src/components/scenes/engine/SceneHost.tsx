@@ -292,6 +292,10 @@ const SceneStage: React.FC<{ definition: SceneDefinition; rendererProps: Rendere
     // would draw them in the surface's corner. While the scene shows they are drawn here, over all of it;
     // while it loads or after it fails, the user's lyric style covers the page and draws them as ever.
     const chrome = usePlayerChrome(rendererProps, status === 'running');
+    const onVisualReady = rendererProps.onVisualReady;
+    useEffect(() => {
+        if (status === 'running') onVisualReady?.();
+    }, [onVisualReady, status]);
 
     if (status === 'failed') return <VisualizerRenderer {...rendererProps} />;
 
@@ -305,6 +309,7 @@ const SceneStage: React.FC<{ definition: SceneDefinition; rendererProps: Rendere
     );
     const borrowed = (lyrics: boolean, background: boolean, tone?: SceneSurfaceTone): RendererProps => ({
         ...withoutPlayerChrome(rendererProps),
+        onVisualReady: undefined,
         ...surfaceRendererTheme(rendererProps, { theme: songThemes.shown, subtitleTheme: songThemes.shownSubtitle }, { background, tone }),
         mode: lyricMode,
         showText: lyrics ? rendererProps.showText : false,

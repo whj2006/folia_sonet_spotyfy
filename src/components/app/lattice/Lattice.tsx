@@ -62,6 +62,9 @@ type LatticeProps = {
     onPlaySong: (song: SongResult, queue: SongResult[], asFm: boolean) => void;
     onTogglePlayback: () => void;
     onSeek: (time: number) => void;
+    opensInPlace?: boolean;
+    isInteractive?: boolean;
+    onVisualReadyChange?: (ready: boolean) => void;
     /** For a wall of the explore page's entries: the provider and the account the explore tab shows its page for. */
     exploreProviderId?: OmniProviderId;
     exploreAccountId?: string;
@@ -88,6 +91,9 @@ export default function Lattice({
     onPlaySong,
     onTogglePlayback,
     onSeek,
+    opensInPlace,
+    isInteractive = true,
+    onVisualReadyChange,
     exploreProviderId,
     exploreAccountId = '',
     onOpenCollection,
@@ -151,7 +157,8 @@ export default function Lattice({
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
             // 别处已经用掉的按键（defaultPrevented）与正在打字的输入框（例如工具面板队列浮岛的歌单名输入）里不接 Ctrl+B。
-            if (event.defaultPrevented
+            if (useAppViewStore.getState().view !== 'lattice' || !isInteractive
+                || event.defaultPrevented
                 || isTextEntryTarget(event.target)
                 || event.repeat
                 || event.key.toLowerCase() !== 'b'
@@ -167,7 +174,7 @@ export default function Lattice({
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [onBack]);
+    }, [isInteractive, onBack]);
 
     // The card's own action. A song is played: within the queue there is on the queue wall,
     // with the songs of its section on the explore wall, as the explore page plays it. A
@@ -250,6 +257,9 @@ export default function Lattice({
                     onSeek={wall.onSeek}
                     onOpenPlayer={wall.onOpenPlayer}
                     onBack={onBack}
+                    opensInPlace={opensInPlace}
+                    isInteractive={isInteractive}
+                    onVisualReadyChange={onVisualReadyChange}
                 />
             ) : <PosterWall
                 tiles={tiles}
@@ -262,6 +272,9 @@ export default function Lattice({
                 onSeek={wall.onSeek}
                 onOpenPlayer={wall.onOpenPlayer}
                 onBack={onBack}
+                opensInPlace={opensInPlace}
+                isInteractive={isInteractive}
+                onVisualReadyChange={onVisualReadyChange}
             />}
             <WallTripLog isReturn={isReturn} />
             <LatticeFocusButton isDaylight={isDaylight} tiles={tiles} isRadio={isRadio} showsWallForm={!isExplore} onGoHome={onGoHome} />

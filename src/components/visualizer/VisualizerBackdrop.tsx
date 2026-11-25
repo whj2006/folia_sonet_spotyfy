@@ -54,6 +54,7 @@ interface VisualizerBackdropLayersProps {
     transition?: LayerTransition | null;
     /** A background change made now waits to start, with the style switch it is made with. */
     waits?: boolean;
+    onBackgroundReady?: () => void;
 }
 
 /** The layers under a style's lyrics, bottom first. */
@@ -65,6 +66,7 @@ export const VisualizerBackdropLayers: React.FC<VisualizerBackdropLayersProps> =
     renderBackground,
     transition = null,
     waits = false,
+    onBackgroundReady,
 }) => {
     const staticMode = sharedProps?.staticMode ?? false;
     const paused = sharedProps?.paused ?? false;
@@ -88,6 +90,7 @@ export const VisualizerBackdropLayers: React.FC<VisualizerBackdropLayersProps> =
                 drawn={renderBackground}
                 transition={transition}
                 waits={waits}
+                onBackgroundReady={onBackgroundReady}
                 render={inputs => <VisualizerBackgroundRenderer {...inputs} />}
             />
 
@@ -106,6 +109,7 @@ interface VisualizerBackdropProps {
     transition?: LayerTransition | null;
     /** The style switch waits for the new style's first frame: a background change made now waits with it. */
     waits?: boolean;
+    onBackgroundReady?: () => void;
     children: React.ReactNode;
 }
 
@@ -114,7 +118,7 @@ interface VisualizerBackdropProps {
  * The box is the one the style's shell had (full size, clipped), so the layers sit and paint where they
  * did inside it.
  */
-const VisualizerBackdrop: React.FC<VisualizerBackdropProps> = ({ entry, props, transition, waits, children }) => {
+const VisualizerBackdrop: React.FC<VisualizerBackdropProps> = ({ entry, props, transition, waits, onBackgroundReady, children }) => {
     const [pointerArea, setPointerArea] = useState<HTMLDivElement | null>(null);
     const frame = useMemo<VisualizerBackdropFrame>(() => ({ pointerArea }), [pointerArea]);
     // Folium stage layers exist on the real player page only, never in previews.
@@ -148,6 +152,7 @@ const VisualizerBackdrop: React.FC<VisualizerBackdropProps> = ({ entry, props, t
                 renderBackground={entry.background !== false}
                 transition={transition}
                 waits={waits}
+                onBackgroundReady={onBackgroundReady}
             />
             {showStageLayers && <FoliumStageLayerSlot slot="player.stage.back" {...stageProps} />}
             <VisualizerBackdropContext.Provider value={frame}>

@@ -358,7 +358,7 @@ function LatticePoster({
             {expanded && (
                 <motion.div
                     className="lattice-poster-controls"
-                    initial={{ opacity: 0, y: WALL_REFLOW_CONTROLS_REVEAL.risePx }}
+                    initial={chrome.alwaysRevealed ? false : { opacity: 0, y: WALL_REFLOW_CONTROLS_REVEAL.risePx }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{
                         delay: reducedMotion ? 0 : WALL_REFLOW_CONTROLS_REVEAL.delayMs / 1000,

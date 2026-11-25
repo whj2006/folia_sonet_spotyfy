@@ -73,6 +73,7 @@ interface BackgroundLayerProps {
     styleWaits: boolean;
     onLeft: (key: number) => void;
     onStart: (key: number) => void;
+    onBackgroundReady?: () => void;
     render: RenderBackground;
 }
 
@@ -81,7 +82,7 @@ interface BackgroundLayerProps {
  * the box has no opacity, filter or transform and no z-index, so it groups nothing: the background's
  * layers stack under the video layer, the stage layers and the style as they did without it.
  */
-const BackgroundLayer: React.FC<BackgroundLayerProps> = ({ background, inputs, now, transition, styleWaits, onLeft, onStart, render }) => {
+const BackgroundLayer: React.FC<BackgroundLayerProps> = ({ background, inputs, now, transition, styleWaits, onLeft, onStart, onBackgroundReady, render }) => {
     const ref = useRef<HTMLDivElement | null>(null);
     useLayerAnimation(ref, background, transition, onLeft);
     const { key, value, leaving } = background;
@@ -106,6 +107,11 @@ const BackgroundLayer: React.FC<BackgroundLayerProps> = ({ background, inputs, n
     const styleWaitsRef = useRef(styleWaits);
     const readyRef = useRef(false);
     const claimed = useRef(false);
+    const mounted = useRef(true);
+    useLayoutEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
     const start = useCallback(() => {
         if (startsRef.current && readyRef.current && !styleWaitsRef.current) onStart(key);
     }, [onStart, key]);
@@ -114,14 +120,15 @@ const BackgroundLayer: React.FC<BackgroundLayerProps> = ({ background, inputs, n
             claimed.current = true;
         },
         drawn: () => {
+            if (mounted.current && !readyRef.current) onBackgroundReady?.();
             readyRef.current = true;
             start();
         },
-    }), [start]);
+    }), [onBackgroundReady, start]);
     // After the background's own layout effects: one that does not say when it is ready is ready now.
     useLayoutEffect(() => {
-        if (!claimed.current) readyRef.current = true;
-    }, []);
+        if (!claimed.current) report.drawn();
+    }, [report]);
     useLayoutEffect(() => {
         startsRef.current = startsChange;
         styleWaitsRef.current = styleWaits;
@@ -159,10 +166,11 @@ interface VisualizerBackgroundTransitionProps {
     transition: LayerTransition | null;
     /** The style switch waits for its new style's first frame: a change made with it starts with it. */
     waits: boolean;
+    onBackgroundReady?: () => void;
     render: RenderBackground;
 }
 
-const VisualizerBackgroundTransition: React.FC<VisualizerBackgroundTransitionProps> = ({ inputs, drawn, transition, waits, render }) => {
+const VisualizerBackgroundTransition: React.FC<VisualizerBackgroundTransitionProps> = ({ inputs, drawn, transition, waits, onBackgroundReady, render }) => {
     // Which background is shown follows a render behind, as the style does (VisualizerRenderer defers
     // it): a style switch and a background change made at once (an appearance import, a mod's saved
     // choices coming back) then reach this layer in the same render and are one change, not a new
@@ -190,6 +198,7 @@ const VisualizerBackgroundTransition: React.FC<VisualizerBackgroundTransitionPro
                     styleWaits={waits}
                     onLeft={onLeft}
                     onStart={onStart}
+                    onBackgroundReady={onBackgroundReady}
                     render={render}
                 />
             ))}

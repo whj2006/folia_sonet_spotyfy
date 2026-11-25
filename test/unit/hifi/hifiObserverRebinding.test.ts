@@ -131,9 +131,10 @@ describe('Media Session on the HiFi route', () => {
     it('publishes the track once the shim knows its length, with the shim\'s source standing in for audioSrc', () => {
         const deck = Object.assign(new EventTarget(), { currentTime: 0, duration: Number.NaN, readyState: 0, currentSrc: '', playbackRate: 1 });
         const ref = (fn: unknown) => ({ current: fn });
-        function Probe() {
+        function Probe({ enabled = true }: { enabled?: boolean }) {
             useMediaSessionBridge({
                 audioRef: { current: deck as unknown as HTMLAudioElement },
+                enabled,
                 audioSrc: null,
                 currentSong: navidromeSong,
                 cachedCoverUrl: null,
@@ -160,5 +161,11 @@ describe('Media Session on the HiFi route', () => {
         hifiMediaShim.setDuration(200);
         expect(mediaSession.setPositionState).toHaveBeenLastCalledWith({ duration: 200, playbackRate: 1, position: 12 });
         expect(mediaSession.metadata).toMatchObject({ title: 'Remote', artist: 'Artist', album: 'Album' });
+
+        act(() => root?.render(React.createElement(Probe, { enabled: false })));
+        expect(mediaSession.metadata).toBeNull();
+        expect(mediaSession.playbackState).toBe('none');
+        expect(mediaSession.setPositionState).toHaveBeenLastCalledWith();
+        expect(mediaSession.setActionHandler).toHaveBeenLastCalledWith('nexttrack', null);
     });
 });

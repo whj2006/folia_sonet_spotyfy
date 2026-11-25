@@ -54,6 +54,7 @@ import ExternalAudioImportHost from './ExternalAudioImportHost';
 import Home from './Home';
 import { createOnlineGridViewCollection } from './home/gridViewCollectionAdapters';
 import { wallExitCompleted, WALL_LAYER } from './lattice/wallLayer';
+import { useLatticePlayerHandoff } from './lattice/useLatticePlayerHandoff';
 import MediaCacheMigrationNotice from './MediaCacheMigrationNotice';
 import TestBuildNotice from './notices/TestBuildNotice';
 import AppOverlays from './overlays/AppOverlays';
@@ -99,9 +100,9 @@ const AppSurface = ({ model }: { model: AppModel }) => {
         createOnlinePlaylistWithSongs, currentSong, currentView, displayDuration, displayPlayerState, displaySong,
         duration, effectiveLoopMode, handleNextTrack, handleSwipePointerCancel, handleSwipePointerDown,
         handleSwipePointerMove, handleSwipePointerUp, handleTranscodeFallback, handleVisualSurfaceClick,
-        hideFullscreenButton, holdsHomeForFlight, homeModel, idleCursorHidden, isClickThroughToggleHotspotActive,
+        hideFullscreenButton, hidePlayerTranslationSubtitle, holdsHomeForFlight, homeModel, idleCursorHidden, isClickThroughToggleHotspotActive,
         isDaylight, isElectronWindow, isHomeFullyHidden, isHomeSurfaceRevealed, isLyricMatchOpen,
-        isMainWindowClickThroughEnabled, isNowPlayingControlDisabled, isNowPlayingStageActive, isPlayerSwipeEnabled,
+        isMainWindowClickThroughEnabled, isNowPlayingControlDisabled, isNowPlayingStageActive, isPlayerSwipeEnabled, isSettingsModalOpen,
         isPlayerView, isShowingTail, isTitlebarRevealed, lastAudioRecoverySourceRef, localPlaylists, loopPositionRef,
         nativeTakes, navigateBackFromLattice, navigateToHome, navigateToPlayer, nowPlayingConnectionStatus,
         onClickThroughTransportAction, openHomeCollection, pendingResumeTimeRef, playQueue, playSong, playbackAutoSkipCountRef,
@@ -114,6 +115,8 @@ const AppSurface = ({ model }: { model: AppModel }) => {
         transitionMode, transparentPlayerBackground, updatePrompt, usesCustomWindowChrome, visualizerAroundWall,
         visualizerRendererModel, songThemePair, wallHandoff, wallToolsHost, wallpaperMode
     } = model;
+    const latticePlayer = useLatticePlayerHandoff(currentView, shouldMountVisualizer, visualizerAroundWall.hasWallLeft, navigateBackFromLattice);
+    const isLatticeInteractive = !latticePlayer.waitingForPlayer && !latticePlayer.waitingForWall;
     const isPlayerChromeHidden = useAppChromeStore(state => state.isPlayerChromeHidden);
     // The two automix decks are identical and interchangeable. Every handler below ignores the
     // deck that is not currently active, so a track fading out in the background can never drive
@@ -519,67 +522,72 @@ const AppSurface = ({ model }: { model: AppModel }) => {
                 </motion.div>
             </div>
 
-            <AnimatePresence
-                initial={false}
-                onExitComplete={wallExitCompleted}
-            >
-                {(currentView === 'lattice' || wallHandoff.keepsLattice) && (
-                    <motion.div
-                        key="lattice"
-                        className={`absolute inset-0 z-10 ${wallHandoff.active ? 'pointer-events-none' : 'pointer-events-auto'}`}
-                        data-wall-handoff-layer="lattice"
-                        initial={wallHandoff.latticeOpacity && wallHandoff.latticeOpacity.initial !== false
-                            ? { opacity: wallHandoff.latticeOpacity.initial }
-                            : false}
-                        animate={{ opacity: wallHandoff.latticeOpacity?.animate ?? 1 }}
-                        // 交接期间：淡入淡出交叉用它自己的时长；翻牌交接时 Lattice 在翻完那一刻卸载，不再淡出。
-                        // Otherwise how long the layer takes to leave depends on what the wall is left
-                        // for, which is known when it leaves and not before (wallLayer.ts).
-                        variants={WALL_LAYER}
-                        custom={reduceLatticeMotion}
-                        exit={wallHandoff.active ? { opacity: 0 } : 'gone'}
-                        transition={{
-                            duration: wallHandoff.latticeOpacity
-                                ? wallHandoff.fadeSeconds
-                                : wallHandoff.active || reduceLatticeMotion ? 0 : 0.62,
-                            ease: wallHandoff.latticeOpacity ? 'easeInOut' : 'easeIn',
-                        }}
-                    >
-                        <Suspense fallback={wallHandoff.active ? null : <div className="absolute inset-0 bg-[#070707]" />}>
-                            <Lattice
-                                controls={{ playback: commandPaletteContext.playback, loopMode: effectiveLoopMode,
-                                    invokeCommandById: commandPalette.invokeCommandById, canInvokeCommandById: commandPalette.canInvokeCommandById,
-                                    isStageActive: isNowPlayingStageActive, disabled: isNowPlayingControlDisabled }}
-                                lyrics={commandPaletteContext.shared.lyrics}
-                                lyricSource={visualizerRendererModel}
-                                currentSong={displaySong}
-                                playerState={displayPlayerState}
-                                currentTime={currentTime}
-                                lyricCurrentTime={lyricCurrentTime}
-                                playbackDuration={displayDuration}
-                                canTogglePlayback={canToggleCurrentPlayback}
-                                queue={playQueue}
-                                isDaylight={isDaylight}
-                                onBack={navigateBackFromLattice}
-                                onGoHome={navigateToHome}
-                                onOpenPlayer={navigateToPlayer}
-                                onPlaySong={(song, queue) => {
-                                    void playSong(song, queue, false, { shouldNavigateToPlayer: false });
-                                }}
-                                onTogglePlayback={togglePlay}
-                                onSeek={seekMainAudio}
-                                // For a wall opened from the explore tab: the page that tab shows, named as
-                                // Grid3D names it, and a card's page opened as the tab opens it.
-                                exploreProviderId={activeProviderId}
-                                exploreAccountId={String(homeModel.surfaceProps.user?.id ?? '')}
-                                onOpenCollection={collection => openHomeCollection(
-                                    createOnlineGridViewCollection(collection, activeProviderId),
-                                )}
-                            />
-                        </Suspense>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                <AnimatePresence
+                    initial={false}
+                    onExitComplete={wallExitCompleted}
+                >
+                    {(currentView === 'lattice' || wallHandoff.keepsLattice || latticePlayer.waitingForPlayer) && (
+                        <motion.div
+                            key="lattice"
+                            className={`absolute inset-0 z-10 ${wallHandoff.active ? 'pointer-events-none' : 'pointer-events-auto'}`}
+                            data-wall-handoff-layer="lattice"
+                            style={{ visibility: latticePlayer.waitingForWall ? 'hidden' : undefined }}
+                            inert={!isLatticeInteractive}
+                            initial={wallHandoff.latticeOpacity && wallHandoff.latticeOpacity.initial !== false
+                                ? { opacity: wallHandoff.latticeOpacity.initial }
+                                : false}
+                            animate={{ opacity: wallHandoff.latticeOpacity?.animate ?? 1 }}
+                            // 交接期间：淡入淡出交叉用它自己的时长；翻牌交接时 Lattice 在翻完那一刻卸载，不再淡出。
+                            // Otherwise how long the layer takes to leave depends on what the wall is left
+                            // for, which is known when it leaves and not before (wallLayer.ts).
+                            variants={WALL_LAYER}
+                            custom={reduceLatticeMotion}
+                            exit={wallHandoff.active ? { opacity: 0 } : 'gone'}
+                            transition={{
+                                duration: wallHandoff.latticeOpacity
+                                    ? wallHandoff.fadeSeconds
+                                    : wallHandoff.active || reduceLatticeMotion || latticePlayer.enteringWall ? 0 : 0.62,
+                                ease: wallHandoff.latticeOpacity ? 'easeInOut' : 'easeIn',
+                            }}
+                        >
+                            <Suspense fallback={wallHandoff.active || latticePlayer.enteringWall ? null : <div className="absolute inset-0 bg-[#070707]" />}>
+                                <Lattice
+                                    opensInPlace={latticePlayer.enteringWall}
+                                    isInteractive={isLatticeInteractive}
+                                    onVisualReadyChange={latticePlayer.onWallReadyChange}
+                                    controls={{ playback: commandPaletteContext.playback, loopMode: effectiveLoopMode,
+                                        invokeCommandById: commandPalette.invokeCommandById, canInvokeCommandById: commandPalette.canInvokeCommandById,
+                                        isStageActive: isNowPlayingStageActive, disabled: isNowPlayingControlDisabled }}
+                                    lyrics={commandPaletteContext.shared.lyrics}
+                                    lyricSource={visualizerRendererModel}
+                                    currentSong={displaySong}
+                                    playerState={displayPlayerState}
+                                    currentTime={currentTime}
+                                    lyricCurrentTime={lyricCurrentTime}
+                                    playbackDuration={displayDuration}
+                                    canTogglePlayback={canToggleCurrentPlayback}
+                                    queue={playQueue}
+                                    isDaylight={isDaylight}
+                                    onBack={navigateBackFromLattice}
+                                    onGoHome={navigateToHome}
+                                    onOpenPlayer={navigateToPlayer}
+                                    onPlaySong={(song, queue) => {
+                                        void playSong(song, queue, false, { shouldNavigateToPlayer: false });
+                                    }}
+                                    onTogglePlayback={togglePlay}
+                                    onSeek={seekMainAudio}
+                                    // For a wall opened from the explore tab: the page that tab shows, named as
+                                    // Grid3D names it, and a card's page opened as the tab opens it.
+                                    exploreProviderId={activeProviderId}
+                                    exploreAccountId={String(homeModel.surfaceProps.user?.id ?? '')}
+                                    onOpenCollection={collection => openHomeCollection(
+                                        createOnlineGridViewCollection(collection, activeProviderId),
+                                    )}
+                                />
+                            </Suspense>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
             </WallToolsDockHost>
 
             {/* --- VISUALIZER (Background Layer & Main Click Target) --- */}
@@ -591,6 +599,7 @@ const AppSurface = ({ model }: { model: AppModel }) => {
             <div
                 className={`absolute inset-0 z-0${(shouldHidePlayerCursor || idleCursorHidden) ? ' cursor-auto-hidden' : ''}${visualizerAroundWall.fadesIn ? ' visualizer-comes-up' : ''}`}
                 data-testid="player-visual-surface"
+                inert={latticePlayer.waitingForPlayer}
                 // 歌词扁平化开关的作用域：CSS 只在这一层里关发光与渐变，弹窗、命令面板这些
                 // 兄弟节点不受影响（见 index.css 的 [data-lyric-flat] 段）。
                 data-folia-lyric-surface="1"
@@ -606,8 +615,13 @@ const AppSurface = ({ model }: { model: AppModel }) => {
                 onPointerUp={handleSwipePointerUp}
                 onPointerCancel={handleSwipePointerCancel}
             >
-                <PlayerBottomBarLayoutContext.Provider value={currentView === 'player'}>
-                    {shouldMountVisualizer && <SceneHost {...visualizerRendererModel} songThemePair={songThemePair} animateStyleSwitch />}
+                <PlayerBottomBarLayoutContext.Provider value={currentView === 'player' || latticePlayer.waitingForWall}>
+                    {(shouldMountVisualizer || latticePlayer.waitingForWall) && (
+                        <SceneHost {...visualizerRendererModel} showText={latticePlayer.waitingForWall ? !isSettingsModalOpen : visualizerRendererModel.showText}
+                            hideTranslationSubtitle={latticePlayer.waitingForWall ? hidePlayerTranslationSubtitle : visualizerRendererModel.hideTranslationSubtitle}
+                            backgroundStaticMode={!latticePlayer.waitingForWall && visualizerRendererModel.backgroundStaticMode}
+                            songThemePair={songThemePair} animateStyleSwitch onVisualReady={latticePlayer.onPlayerReady} />
+                    )}
                 </PlayerBottomBarLayoutContext.Provider>
                 {/* 视频平台的 MV 背景：铺在歌词样式之上（见该组件的文件头）。
                     只在开关打开时自己挂出来，没开就是 null，不占任何东西。 */}

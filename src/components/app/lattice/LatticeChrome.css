@@ -52,8 +52,6 @@
         /* Button row, elapsed time, seek line, and the poster's bottom inset. */
         --lattice-phone-controls-clearance: calc(var(--lattice-phone-target) + 82px);
     }
-    .lattice-world[data-playback-in-dock] .lattice-poster.is-current { --lattice-phone-controls-clearance: 110px; }
-    .lattice-world[data-playback-in-dock] .lattice-poster.is-current .lattice-poster-controls { display: none; }
     /* Give the buttons the whole width of the scaled poster and put the clock on its own line. */
     .lattice-chrome { width: 100%; gap: 12px; }
     .lattice-chrome-transport { flex-wrap: wrap; gap: 0; }
@@ -65,7 +63,7 @@
     .lattice-root .lattice-chrome button { border-radius: 20px !important; }
     .lattice-progress { margin-right: 0; }
     .lattice-chrome button { min-width: 0; height: var(--lattice-phone-target, 86px); }
-    .lattice-chrome button svg { width: 30px; height: 30px; }
+    .lattice-chrome button svg { width: min(30px, 70%); height: 30px; }
     .lattice-progress input[type=range] { height: var(--lattice-phone-target, 86px); }
     .lattice-root .lattice-poster.is-expanded .lattice-poster-copy { bottom: 220px; }
     .lattice-chrome button.lattice-open-collection { padding: 0 28px 0 22px; font-size: 22px; }

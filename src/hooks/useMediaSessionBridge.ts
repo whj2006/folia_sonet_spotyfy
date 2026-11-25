@@ -15,6 +15,7 @@ import { getObservedMedia } from '../services/hifi/hifiMediaShim';
 // Bridges Folia playback state to the browser Media Session API.
 export type UseMediaSessionBridgeOptions = {
     audioRef: RefObject<HTMLAudioElement | null>;
+    enabled?: boolean;
     /**
      * The deck the displayed track is playing on, or null when the picture is live.
      *
@@ -40,6 +41,7 @@ export type UseMediaSessionBridgeOptions = {
 
 export const useMediaSessionBridge = ({
     audioRef,
+    enabled = true,
     getDisplayAudioElement,
     audioSrc,
     currentSong,
@@ -59,7 +61,7 @@ export const useMediaSessionBridge = ({
     const hifiTrackKey = useHifiTrackStore(state => state.current?.trackKey ?? null);
 
     useEffect(() => {
-        if (!('mediaSession' in navigator)) {
+        if (!enabled || !('mediaSession' in navigator)) {
             return;
         }
 
@@ -112,17 +114,17 @@ export const useMediaSessionBridge = ({
             setActionHandlerSafely('previoustrack', null);
             setActionHandlerSafely('nexttrack', null);
         };
-    }, [audioRef, isNowPlayingControlDisabledRef, mediaSessionNextRef, mediaSessionPauseRef, mediaSessionPlayRef, mediaSessionPrevRef]);
+    }, [audioRef, enabled, isNowPlayingControlDisabledRef, mediaSessionNextRef, mediaSessionPauseRef, mediaSessionPlayRef, mediaSessionPrevRef]);
 
     useEffect(() => {
         if (!('mediaSession' in navigator)) {
             return;
         }
 
-        if (!currentSong) {
+        if (!enabled || !currentSong) {
             try {
-                navigator.mediaSession.setPositionState();
                 navigator.mediaSession.metadata = null;
+                navigator.mediaSession.setPositionState();
             } catch (e) {
                 console.warn('[MediaSession] Failed to clear metadata', e);
             }
@@ -200,7 +202,7 @@ export const useMediaSessionBridge = ({
             audio.removeEventListener('playing', publish);
             if (disposableArtworkUrl) URL.revokeObjectURL(disposableArtworkUrl);
         };
-    }, [audioRef, audioSrc, cachedCoverUrl, currentSong, getDisplayAudioElement, hifiTrackKey, playbackRoute, unknownArtistLabel]);
+    }, [audioRef, audioSrc, cachedCoverUrl, currentSong, enabled, getDisplayAudioElement, hifiTrackKey, playbackRoute, unknownArtistLabel]);
 
     useEffect(() => {
         if (!('mediaSession' in navigator)) {
@@ -208,7 +210,7 @@ export const useMediaSessionBridge = ({
         }
 
         try {
-            navigator.mediaSession.playbackState = isNowPlayingStageActive
+            navigator.mediaSession.playbackState = !enabled || isNowPlayingStageActive
                 ? 'none'
                 : currentSong
                     ? (playerState === PlayerState.PLAYING ? 'playing' : 'paused')
@@ -216,5 +218,5 @@ export const useMediaSessionBridge = ({
         } catch (e) {
             console.warn('[MediaSession] Failed to update playback state', e);
         }
-    }, [currentSong, isNowPlayingStageActive, playerState]);
+    }, [currentSong, enabled, isNowPlayingStageActive, playerState]);
 };

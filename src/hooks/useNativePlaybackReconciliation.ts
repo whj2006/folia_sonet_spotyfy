@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { isCapacitorAndroid } from '../platform/runtime';
 import { readNativeQueueState, type NativeQueueState } from '../services/nativeQueueBridge';
 import { beginNativePlaybackRead, isLatestNativePlaybackRead, isNativePlaybackReconciling, setNativePlaybackReconciling, subscribeNativePlaybackSync } from '../services/playbackEngine/nativePlaybackSync';
@@ -10,6 +10,7 @@ export const useNativePlaybackReconciliation = (
     onSnapshot: (snapshot: NativeQueueState) => boolean | Promise<boolean>,
 ): { pending: boolean; refresh: () => void } => {
     const refreshRef = useRef<() => void>(() => undefined);
+    const refresh = useCallback(() => refreshRef.current(), []);
     const callback = useRef(onSnapshot);
     callback.current = onSnapshot;
     const pending = useSyncExternalStore(subscribeNativePlaybackSync, isNativePlaybackReconciling, () => false);
@@ -80,5 +81,5 @@ export const useNativePlaybackReconciliation = (
             window.removeEventListener('resume', foreground);
         };
     }, []);
-    return { pending, refresh: () => refreshRef.current() };
+    return { pending, refresh };
 };

@@ -608,6 +608,8 @@ export interface ProviderExternalPlaybackStatus {
  * Only the song's own provider can answer these calls.
  */
 export interface OnlineExternalPlaybackProvider {
+    /** The companion app already publishes its own system playback card. */
+    publishesSystemMediaSession?: boolean;
     /** False only for songs this external route already knows it cannot start; no network reads. */
     canPlay?(song: SongResult): boolean;
     /** Prepare a bounded successor queue without interrupting the current song. Defer while paused. */

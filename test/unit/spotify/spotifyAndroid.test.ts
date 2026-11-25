@@ -273,25 +273,43 @@ describe('Spotify on Android', () => {
         }));
     });
 
-    it('hands two songs to Spotify up front and keeps the second song playing across Folia’s transition', async () => {
+    it('follows a next-track press in Spotify without restarting the new song in Folia', async () => {
         await signInWith();
         const next = anotherTrack('p');
         const third = anotherTrack('q');
         const playBody = JSON.stringify({ uris: [uri, next.uri, third.uri], position_ms: 0 });
         http.mockResolvedValueOnce(playerStatus(2000))
             .mockResolvedValueOnce(new Response(null, { status: 204 }))
-            .mockResolvedValueOnce(playerStatus(169000))
+            .mockResolvedValueOnce(playerStatus(18_000))
+            .mockResolvedValueOnce(playerStatus(19_000, false))
             .mockImplementation(async () => playerStatus(2100, true, 'phone', next.uri));
         await spotifyConnectPlayback.play(song, 0, [next.song, third.song]);
         expect(http).toHaveBeenNthCalledWith(2, `${playerUrl}/play?device_id=phone`, expect.objectContaining({ body: playBody }));
         await spotifyConnectPlayback.getStatus(song);
-        vi.setSystemTime(1500);
-        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, ended: true });
-        vi.setSystemTime(4000);
+        vi.setSystemTime(2500);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, isPlaying: false, ended: false });
+        vi.setSystemTime(5000);
+        expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, ended: true, continuationMediaIds: [next.uri] });
+        vi.setSystemTime(8000);
         expect(await spotifyConnectPlayback.getStatus(song)).toMatchObject({ mediaId: uri, ended: true });
         expect(spotifyConnectPlayback.isPrepared?.(next.song)).toBe(true);
         await spotifyConnectPlayback.play(next.song, 0, [third.song]);
         expect(await spotifyConnectPlayback.getStatus(next.song)).toMatchObject({ mediaId: next.uri, isPlaying: true, positionMs: 2100 });
+        expect(http.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
+    });
+
+    it.each(['new', 'already active'])('checks a %s successor during initial playback confirmation', async successor => {
+        await signInWith();
+        const next = anotherTrack('p');
+        http.mockResolvedValueOnce(playerStatus(500, true, 'phone', successor === 'new' ? uri : next.uri))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(playerStatus(1800, true, 'phone', next.uri));
+        await spotifyConnectPlayback.play(song, 0, [next.song]);
+
+        const status = await spotifyConnectPlayback.getStatus(song);
+        expect(status).toMatchObject(successor === 'new'
+            ? { mediaId: uri, ended: true, continuationMediaIds: [next.uri] }
+            : { mediaId: uri, ended: false, starting: true });
         expect(http.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
     });
 
