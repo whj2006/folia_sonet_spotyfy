@@ -1,44 +1,44 @@
-# Folia Sonnet para Android con Spotify
+# Folia Sonnet 安卓版 · Spotify Connect
 
-Este fork comunitario de Folia Sonnet añade control de Spotify Connect en Android. Puedes seguir las letras a pantalla completa, explorar el muro de carátulas y reproducir tu música local. [Proyecto original Folia-CE](https://github.com/Folia-CE/folia-sonnet)
+这是 Folia Sonnet 的社区分支，支持在安卓上控制 Spotify Connect。你可以查看全屏歌词、浏览海报墙，也可以播放本地音乐。 [上游项目 Folia-CE](https://github.com/Folia-CE/folia-sonnet)
 
-## Descargar el APK
+## 下载 APK
 
-La versión de pruebas **0.7.30.0** está disponible para dispositivos Android ARM64. Puedes instalarla encima de una versión de este fork firmada con la misma clave.
+**0.7.30.0** 测试版适用于 ARM64 安卓设备，可以覆盖安装在使用相同签名的本分支旧版上。
 
-**[Descargar el APK para Android ARM64](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-lattice-lyrics-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-lattice-lyrics.apk)** · [Notas de la versión](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-lattice-lyrics-0.7.30.0)
+**[下载安卓 ARM64 APK](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-lattice-lyrics-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-lattice-lyrics.apk)** · [发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-lattice-lyrics-0.7.30.0)
 
-[Código fuente usado para compilar el APK](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-lattice-lyrics-0.7.30.0) · [Licencia de esa versión](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-lattice-lyrics-0.7.30.0/LICENSE)
+[APK 对应源码](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-lattice-lyrics-0.7.30.0) · [此版本的许可证](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-lattice-lyrics-0.7.30.0/LICENSE)
 
-## Spotify en Android
+## Spotify 配置
 
-Necesitas una cuenta Spotify Premium y un dispositivo Spotify Connect disponible.
+需要 Spotify Premium 账号和可用的 Spotify Connect 设备。
 
-1. Crea una aplicación con acceso a **Web API** y añade `http://127.0.0.1:5588/login` como URI de redirección. Si la aplicación está en modo de desarrollo, autoriza la cuenta de Spotify que vas a usar. [Panel de Spotify para desarrolladores](https://developer.spotify.com/dashboard)
-2. Selecciona Spotify en Folia, introduce el **Client ID** y completa la autorización en el navegador. Android guarda la sesión para recuperarla al volver a abrir Folia.
-3. Con la misma cuenta, inicia una canción en la app de Spotify o en otro dispositivo Spotify Connect. Regresa a Folia, elige una canción y usa los controles de reproducción del muro o de la pantalla de letras.
+1. 创建一个启用 **Web API** 的应用，将 `http://127.0.0.1:5588/login` 添加为重定向 URI。如果应用处于开发模式，请把要使用的 Spotify 账号加入允许列表。 [Spotify 开发者后台](https://developer.spotify.com/dashboard)
+2. 在 Folia 里选择 Spotify，填写 **Client ID**，并在浏览器中完成授权。登录会话保存在设备上，重新打开 Folia 时可恢复。
+3. 用同一个账号在 Spotify 应用或其他 Spotify Connect 设备上先播放一首歌。回到 Folia 选歌后，可在海报墙或歌词页操作播放。
 
-El audio sale del dispositivo Spotify Connect. Folia muestra la canción actual y busca letras sincronizadas cuando están disponibles. Si pasas a la siguiente canción de la cola compartida desde Spotify, Folia actualiza el título y las letras. [LRCLIB](https://lrclib.net/)
+声音由 Spotify Connect 设备播放。Folia 显示正在播放的曲目并查找同步歌词。从 Spotify 切到已交给它的队列中的下一首时，Folia 会更新歌名和歌词。 [LRCLIB 歌词来源](https://lrclib.net/)
 
-## Cambios de esta versión
+## 本版更新
 
-Los cambios de este fork se publicaron el 25 de noviembre de 2026. El APK se compiló a partir del commit `52a356bb6`.
+本版发布于 2026 年 11 月 25 日，APK 基于提交 `52a356bb6` 构建。
 
-- El muro de carátulas y las letras a pantalla completa mantienen visible la pantalla anterior hasta que la siguiente está lista, para reducir los destellos negros. El botón Atrás funciona durante la carga del muro.
-- La carátula ampliada conserva los botones de reproducción, canción anterior, siguiente y la barra de progreso al reducir el zoom o cambiar de canción.
-- Spotify publica su tarjeta multimedia de Android durante la reproducción por Spotify Connect. Folia muestra su propia tarjeta cuando reproduce música local. La visualización en la Súper Isla del Xiaomi 17 Pro Max está pendiente de verificación en ese modelo.
-- La pantalla de letras Monet en Android oculta la etiqueta de tema «MIDNIGHT DEFAULT».
+- 海报墙和全屏歌词页等待目标画面就绪后再切换，减少黑闪。海报墙加载期间可以使用安卓返回键。
+- 缩小海报墙或切歌后，展开的海报仍会显示播放、上一首、下一首和进度条。
+- Spotify Connect 播放时，由 Spotify 发布安卓媒体卡片。Folia 播放本地音乐时使用自己的卡片。小米 17 Pro Max 的超级岛显示仍待真机验证。
+- 去掉安卓莫奈歌词页左下角的「MIDNIGHT DEFAULT」主题标签。
 
-## Créditos y licencia
+## 贡献者与许可证
 
-El código de este fork se distribuye bajo la **GNU Affero General Public License v3.0 (AGPL-3.0)**. [Texto completo de la licencia](LICENSE)
+本分支的代码依据 **GNU Affero General Public License v3.0（AGPL-3.0）** 分发。 [许可证全文](LICENSE)
 
-Si redistribuyes el APK, proporciona a quienes lo reciban una copia de la licencia y acceso al código fuente correspondiente, incluidos los archivos necesarios para compilarlo, conforme a la sección 6. El repositorio es privado y las cuentas autorizadas tienen acceso tanto al APK como al código de su versión.
+重新分发 APK 时，请按许可证第 6 条向接收者提供许可证副本及获取对应源码的途径，包括编译所需的文件。本仓库为私有仓库，有访问权限的账号可以获取 APK 和对应版本的源码。
 
-La documentación original en chino aparece al final de esta página. [Colaboradores](CONTRIBUTORS.md)
+感谢上游项目与社区的贡献。 [贡献者名单](CONTRIBUTORS.md)
 
 <details>
-<summary>Documentación del proyecto original (中文)</summary>
+<summary>上游项目说明</summary>
 
 ## Folia-Sonnet
 
@@ -132,7 +132,7 @@ Folia 是一个以全屏沉浸式歌词播放为核心的在线音乐播放器�
 
 ## Android 上的 Spotify
 
-Android 版这个分支的 Spotify 配置、播放方式和下载链接见本页上方的 [Spotify en Android](#spotify-en-android)。
+本分支的登录步骤和播放方式见本页上方的 [Spotify 配置](#spotify-配置)。
 
 ## 范围与限制
 
