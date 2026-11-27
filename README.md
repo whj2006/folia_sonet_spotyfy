@@ -1,4 +1,46 @@
-# Folia-Sonnet
+# Folia Sonnet para Android con Spotify
+
+Este fork comunitario de Folia Sonnet añade control de Spotify Connect en Android. Puedes seguir las letras a pantalla completa, explorar el muro de carátulas y reproducir tu música local. [Proyecto original Folia-CE](https://github.com/Folia-CE/folia-sonnet)
+
+## Descargar el APK
+
+La versión de pruebas **0.7.30.0** está disponible para dispositivos Android ARM64. Puedes instalarla encima de una versión de este fork firmada con la misma clave.
+
+**[Descargar el APK para Android ARM64](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-lattice-lyrics-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-lattice-lyrics.apk)** · [Notas de la versión](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-lattice-lyrics-0.7.30.0)
+
+[Código fuente usado para compilar el APK](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-lattice-lyrics-0.7.30.0) · [Licencia de esa versión](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-lattice-lyrics-0.7.30.0/LICENSE)
+
+## Spotify en Android
+
+Necesitas una cuenta Spotify Premium y un dispositivo Spotify Connect disponible.
+
+1. Crea una aplicación con acceso a **Web API** y añade `http://127.0.0.1:5588/login` como URI de redirección. Si la aplicación está en modo de desarrollo, autoriza la cuenta de Spotify que vas a usar. [Panel de Spotify para desarrolladores](https://developer.spotify.com/dashboard)
+2. Selecciona Spotify en Folia, introduce el **Client ID** y completa la autorización en el navegador. Android guarda la sesión para recuperarla al volver a abrir Folia.
+3. Con la misma cuenta, inicia una canción en la app de Spotify o en otro dispositivo Spotify Connect. Regresa a Folia, elige una canción y usa los controles de reproducción del muro o de la pantalla de letras.
+
+El audio sale del dispositivo Spotify Connect. Folia muestra la canción actual y busca letras sincronizadas cuando están disponibles. Si pasas a la siguiente canción de la cola compartida desde Spotify, Folia actualiza el título y las letras. [LRCLIB](https://lrclib.net/)
+
+## Cambios de esta versión
+
+Los cambios de este fork se publicaron el 25 de noviembre de 2026. El APK se compiló a partir del commit `52a356bb6`.
+
+- El muro de carátulas y las letras a pantalla completa mantienen visible la pantalla anterior hasta que la siguiente está lista, para reducir los destellos negros. El botón Atrás funciona durante la carga del muro.
+- La carátula ampliada conserva los botones de reproducción, canción anterior, siguiente y la barra de progreso al reducir el zoom o cambiar de canción.
+- Spotify publica su tarjeta multimedia de Android durante la reproducción por Spotify Connect. Folia muestra su propia tarjeta cuando reproduce música local. La visualización en la Súper Isla del Xiaomi 17 Pro Max está pendiente de verificación en ese modelo.
+- La pantalla de letras Monet en Android oculta la etiqueta de tema «MIDNIGHT DEFAULT».
+
+## Créditos y licencia
+
+El código de este fork se distribuye bajo la **GNU Affero General Public License v3.0 (AGPL-3.0)**. [Texto completo de la licencia](LICENSE)
+
+Si redistribuyes el APK, proporciona a quienes lo reciban una copia de la licencia y acceso al código fuente correspondiente, incluidos los archivos necesarios para compilarlo, conforme a la sección 6. El repositorio es privado y las cuentas autorizadas tienen acceso tanto al APK como al código de su versión.
+
+La documentación original en chino aparece al final de esta página. [Colaboradores](CONTRIBUTORS.md)
+
+<details>
+<summary>Documentación del proyecto original (中文)</summary>
+
+## Folia-Sonnet
 
 将 Folia 打包到 Android 平台的实验性项目。它不是官方 Android 客户端，也不代表 Folia 主项目的移动端计划；本仓库版本基于 **Folia-major 0.7.29**（社区版 `0.7.29.2`），仓库地址 [Folia-CE/folia-sonnet](https://github.com/Folia-CE/folia-sonnet)。
 
@@ -90,11 +132,7 @@ Folia 是一个以全屏沉浸式歌词播放为核心的在线音乐播放器�
 
 ## Android 上的 Spotify
 
-1. 在 [Spotify 开发者后台](https://developer.spotify.com/dashboard) 创建应用，选择 Web API，登记回调地址 `http://127.0.0.1:5588/login`。开发模式下，授权账号需在该应用允许的用户范围内。
-2. 在 Folia 选择 Spotify，填写该应用的 Client ID，在浏览器完成授权。授权会话在本次应用运行期间自动续期。
-3. 用同一个 Premium 账号在 Spotify 官方应用或另一台 Spotify Connect 设备上先播放一首歌。回到 Folia 点歌，播放、暂停、拖动进度条由 Folia 控制，声音从选定的 Spotify 设备输出。
-
-Folia 会按歌名、歌手、专辑和时长在 LRCLIB 匹配同步歌词。开发模式应用可读取账号拥有或协作的歌单曲目，具体可读范围由 Spotify 决定。
+Android 版这个分支的 Spotify 配置、播放方式和下载链接见本页上方的 [Spotify en Android](#spotify-en-android)。
 
 ## 范围与限制
 
@@ -115,10 +153,12 @@ Folia 会按歌名、歌手、专辑和时长在 LRCLIB 匹配同步歌词。开
 
 本项目在 AI 的广泛协助下开发，因此仍可能存在细微或不易察觉的问题。若给你带来不便，敬请理解。
 
-本项目主要用于展示播放动效、界面设计与相关工程实现。本仓库及其源代码仅供个人学习、技术交流与非营利测试使用，请勿将其用于商业盈利用途。
+本项目主要用于展示播放动效、界面设计与相关工程实现。源代码的使用、修改与分发遵循下方列出的许可证。
 
 请始终尊重数字版权，并在条件允许时通过官方平台支持正版音乐。
 
 ## 许可证
 
 本项目基于 [AGPL-3.0](LICENSE) 许可证开源。使用、修改或分发前请阅读许可证全文。
+
+</details>
