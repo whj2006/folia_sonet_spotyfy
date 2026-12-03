@@ -6256,6 +6256,8 @@ export default {
         "latticeWallForm_radio": "Tường radio",
         "latticeRadioHideUpcoming": "Ẩn bài tiếp theo",
         "latticeRadioHideUpcomingDesc": "Trên tường radio, các bài chưa phát được úp lại cho đến lượt. FM cá nhân luôn như vậy.",
+        "latticeAutoFocusOnSongChange": "Tự động lấy nét khi đổi bài",
+        "latticeAutoFocusOnSongChangeDesc": "Khi đổi bài, đưa poster đang phát về giữa tường poster. Khi tắt, tường giữ nguyên vị trí bạn đang xem; tường radio không bị ảnh hưởng.",
         "remoteControlWindowGroup": "Cửa sổ",
         "remoteLyricsGroup": "Lời bài hát",
         "remoteLyricPairs": "Số cặp lời",

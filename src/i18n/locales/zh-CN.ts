@@ -6360,6 +6360,8 @@ export default {
         "latticeWallForm_radio": "电台墙",
         "latticeRadioHideUpcoming": "接下来的歌先不揭晓",
         "latticeRadioHideUpcomingDesc": "电台墙上还没播的歌背面朝上，轮到时才翻开。私人 FM 下总是这样。",
+        "latticeAutoFocusOnSongChange": "切歌时自动聚焦",
+        "latticeAutoFocusOnSongChangeDesc": "切歌时把正在播放的海报拉回海报墙中央。关闭后，浏览到别处时墙不会被切歌拉回去；电台墙不受影响。",
         "remoteControlWindowGroup": "窗口",
         "remoteLyricsGroup": "歌词",
         "remoteLyricPairs": "歌词对数",
