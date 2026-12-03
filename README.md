@@ -12,9 +12,9 @@ Folia-CE 的 Sonnet 仓库已停止维护。它推荐新用户使用 [Folia Lite
 
 **0.7.30.0** 测试版适用于 ARM64 安卓设备，可以覆盖安装在使用相同签名的本分支旧版上。
 
-**[下载安卓 ARM64 APK](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-lattice-lyrics-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-lattice-lyrics.apk)** · [发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-lattice-lyrics-0.7.30.0)
+**[下载安卓 ARM64 APK](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-major-backports-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-major-backports.apk)** · [发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-major-backports-0.7.30.0)
 
-[APK 对应源码](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-lattice-lyrics-0.7.30.0) · [此版本的许可证](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-lattice-lyrics-0.7.30.0/LICENSE)
+[APK 对应源码](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-major-backports-0.7.30.0) · [此版本的许可证](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-major-backports-0.7.30.0/LICENSE)
 
 ## Spotify 配置
 
@@ -28,12 +28,13 @@ Folia-CE 的 Sonnet 仓库已停止维护。它推荐新用户使用 [Folia Lite
 
 ## 本版更新
 
-本版发布于 2026 年 11 月 25 日，APK 基于提交 `52a356bb6` 构建。
+本版发布于 2026 年 12 月 3 日，APK 基于提交 `f5dcdf6c3` 构建。
 
-- 海报墙和全屏歌词页等待目标画面就绪后再切换，减少黑闪。海报墙加载期间可以使用安卓返回键。
-- 缩小海报墙或切歌后，展开的海报仍会显示播放、上一首、下一首和进度条。
-- Spotify Connect 播放时，由 Spotify 发布安卓媒体卡片。Folia 播放本地音乐时使用自己的卡片
-- 去掉安卓莫奈歌词页左下角的「MIDNIGHT DEFAULT」主题标签。
+- 海报墙工具和「设置 → 播放页 → 视图」增加「切歌时自动聚焦」，共用同一个开关。
+- 支持中文分词的歌词样式在分词边界与逐字时间戳交叉时保留其余区段的分组，并保留原始时间戳。
+- 修正莫奈歌词页的歌名阴影被裁成方块的问题。
+
+[上一版发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-lattice-lyrics-0.7.30.0)
 
 ## 贡献者与许可证
 
@@ -103,7 +104,7 @@ Folia 是一个以全屏沉浸式歌词播放为核心的在线音乐播放器�
 
 | 项目                                                                                                | 关系                                                                              |
 | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major)                         | Folia 主线仓库。本仓库的 Web 代码跟随它演进，当前对应 **0.7.28**。                                    |
+| [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major)                         | Folia 主线仓库。本分支基于 Sonnet 的安卓版本，按需移植主线改进。                                    |
 | [Folia-CE/folia-sonnet](https://github.com/Folia-CE/folia-sonnet)                                 | 本仓库（社区版）。上游 Web / 桌面版的 fork，Android 容器与社区改动都在这里。                    |
 | [chthollyphile/folia-sonnet](https://github.com/chthollyphile/folia-sonnet)                       | Folia 的 Web / 桌面版本，本仓库最初 fork 自它。                                                |
 | [2706521883-lgtm/folia-qishui](https://github.com/2706521883-lgtm/folia-qishui)                   | 「汽水音乐」在线音源最先由它接入 Folia；**上游主线现已内置汽水**，本仓库跟随上游拿到这一音源（协议层、签名宿主与音频解密的原实现出自该项目）。 |
