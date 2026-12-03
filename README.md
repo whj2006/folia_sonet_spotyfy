@@ -2,6 +2,12 @@
 
 这是 Folia Sonnet 的社区分支，支持在安卓上控制 Spotify Connect。你可以查看全屏歌词、浏览海报墙，也可以播放本地音乐。 [上游项目 Folia-CE](https://github.com/Folia-CE/folia-sonnet)
 
+## 上游项目
+
+Folia-CE 的 Sonnet 仓库已停止维护。它推荐新用户使用 [Folia Lite](https://github.com/furry-maimai-fork/folia-lite)。Lite 读取安卓系统媒体会话，跟随其他应用播放来显示歌词。本分支还提供 Spotify Connect 控制、播放队列海报墙和本地音乐播放。
+
+[Folia Major](https://github.com/chthollyphile/folia-major) 是 Folia 的主项目。
+
 ## 下载 APK
 
 **0.7.30.0** 测试版适用于 ARM64 安卓设备，可以覆盖安装在使用相同签名的本分支旧版上。
