@@ -12,9 +12,9 @@ Folia-CE 的 Sonnet 仓库已停止维护。它推荐新用户使用 [Folia Lite
 
 **0.7.30.0** 测试版适用于 ARM64 安卓设备，可以覆盖安装在使用相同签名的本分支旧版上。
 
-**[下载安卓 ARM64 APK](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-major-backports-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-major-backports.apk)** · [发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-major-backports-0.7.30.0)
+**[下载安卓 ARM64 APK](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-folia-playlists-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-folia-playlists.apk)** · [发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-folia-playlists-0.7.30.0)
 
-[APK 对应源码](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-major-backports-0.7.30.0) · [此版本的许可证](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-major-backports-0.7.30.0/LICENSE)
+[APK 对应源码](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-folia-playlists-0.7.30.0) · [此版本的许可证](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-folia-playlists-0.7.30.0/LICENSE)
 
 ## Spotify 配置
 
@@ -34,13 +34,13 @@ Folia-CE 的 Sonnet 仓库已停止维护。它推荐新用户使用 [Folia Lite
 
 ## 本版更新
 
-本版发布于 2026 年 12 月 3 日，APK 基于提交 `f5dcdf6c3` 构建。
+本版发布于 2026 年 12 月 4 日，APK 基于提交 `5a17d35b3` 构建。
 
-- 海报墙工具和「设置 → 播放页 → 视图」增加「切歌时自动聚焦」，共用同一个开关。
-- 支持中文分词的歌词样式在分词边界与逐字时间戳交叉时保留其余区段的分组，并保留原始时间戳。
-- 修正莫奈歌词页的歌名阴影被裁成方块的问题。
+- 新增 Folia 混合歌单，支持本地和不同在线音源，并可导入、导出 Folia JSON。
+- YouTube Music 的公开歌曲支持访客搜索。
+- 模组市场适配官方分类与 Awesome-Folia 项目。安卓端会验证目录中的模组签名和摘要。
 
-[上一版发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-lattice-lyrics-0.7.30.0)
+[上一版发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-major-backports-0.7.30.0)
 
 ## 贡献者与许可证
 
