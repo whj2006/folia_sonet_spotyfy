@@ -90,7 +90,7 @@ export const gridCommands: CommandPaletteCommand[] = [
     createGridSurfaceCommand(
         'grid-export-playlist',
         'Export this playlist',
-        'Save this local playlist as an m3u8 file',
+        'Export a Folia playlist as JSON or M3U8',
         ['m3u8', 'export', '导出'],
         'export-playlist',
         Share,

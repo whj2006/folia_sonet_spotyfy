@@ -26,6 +26,12 @@ Folia-CE 的 Sonnet 仓库已停止维护。它推荐新用户使用 [Folia Lite
 
 声音由 Spotify Connect 设备播放。Folia 显示正在播放的曲目并查找同步歌词。从 Spotify 切到已交给它的队列中的下一首时，Folia 会更新歌名和歌词。 [LRCLIB 歌词来源](https://lrclib.net/)
 
+## Folia 歌单与模组市场
+
+在搜索结果的「收藏到歌单」中选择已有的 Folia 歌单，或新建一张。在线歌曲和本地歌曲可放在同一张歌单中，歌曲各自保留原音源。保存后可从「本地 → Folia 歌单」打开。混合歌单可导入、导出 Folia JSON；纯本地歌单仍可使用 M3U8。
+
+安卓模组市场使用 Folia 官方目录，支持按类别浏览、查看 Awesome-Folia 项目与兼容性。安装市场内的模组时会核验包的身份、版本、签名和摘要。需要 Folium 2 的模组须使用支持该接口的宿主。
+
 ## 本版更新
 
 本版发布于 2026 年 12 月 3 日，APK 基于提交 `f5dcdf6c3` 构建。
@@ -121,7 +127,7 @@ Folia 是一个以全屏沉浸式歌词播放为核心的在线音乐播放器�
 桌面端那几家的登录在本机能做的事，手机上不一定成立；YouTube Music 这一家现在是手机上的独一份：
 
 - 登录只能走 Google 的 cookie（YouTube 没给 YouTube Music 的 OAuth），所以由原生的一座登录 Activity（`android/app` 的 `YtmSignInActivity.java`）装自己的 WebView，登录完把 cookie 交回来。
-- **必须登录才可用**：我们不提供访客模式。会话验证过真账号才落盘，落盘由原生侧用 Android Keystore 的 AES-GCM 密钥加密（`YtmSessionStore.java`）；冷启动先读回来、问过 YouTube 确认还有效才放行。
+- **公开歌曲搜索可用访客模式**，不会使用 Google 账号的 Cookie。播放、账户历史等操作仍需登录。会话验证后用 Android Keystore 加密保存，冷启动时会向 YouTube 确认会话状态。
 - 手机上行得通的：搜索、歌词、专辑、歌手、公开歌单与电台（`mix`）、播放（BotGuard 来源证明令牌 + 整首下载进缓存目录）。
 - 手机上**不支持**的：个人曲库、推荐 / 用户专辑、收藏与歌单增删、歌曲的红心。这些在界面上会直接说不支持，不返回一个空列表假装没有。
 - 已知限制：Google 可能拒绝「嵌在 App 里的浏览器」登录（页面会显示 Google 自己的提示），那种情况下没有别的退路。各处第三方协议来源记在 [`src/services/onlineMusic/UPSTREAMS.md`](src/services/onlineMusic/UPSTREAMS.md)。

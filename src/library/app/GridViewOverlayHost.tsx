@@ -19,6 +19,7 @@ import {
     resolveLocalGridViewTracks,
 } from '../../components/app/home/gridViewCollectionAdapters';
 import { createLibraryPlaybackPort } from './createLibraryPlaybackPort';
+import { getOnlineProviderIdForSong } from '../../utils/appPlaybackGuards';
 import { createLibraryMutationPort } from './createLibraryMutationPort';
 import { useCollectionResource } from '../core/collection/resource/useCollectionResource';
 import { useCollectionMutations } from '../core/collection/mutations/useCollectionMutations';
@@ -333,6 +334,9 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
         if (!selectedCollection) return;
 
         const source = selectedCollection.source;
+        const providerId = source === 'online'
+            ? selectedCollection.providerId
+            : source === 'local' && selectedCollection.playlistId ? getOnlineProviderIdForSong(track) : null;
         const albumName = album?.name || '';
         const albumCoverUrl = album?.coverUrl;
         // 点的是当前正在看的这张专辑时直接返回：不必再去解析 catalog（在线路径会发请求，
@@ -341,7 +345,7 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
         if (selectedCollection.type === 'album' && String(selectedCollection.id) === String(albumId)) {
             return;
         }
-        if (source === 'online') {
+        if (providerId) {
             let resolvedAlbumId = albumId;
             if (track) {
                 try {
@@ -365,7 +369,7 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
             handlePushCollection({
                 ...(album && typeof album === 'object' ? album : {}),
                 source: 'online',
-                providerId: selectedCollection.providerId,
+                providerId,
                 id: resolvedAlbumId,
                 name: albumName,
                 type: 'album',
@@ -425,12 +429,15 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
         if (!selectedCollection) return;
 
         const source = selectedCollection.source;
+        const providerId = source === 'online'
+            ? selectedCollection.providerId
+            : source === 'local' && selectedCollection.playlistId ? getOnlineProviderIdForSong(track) : null;
         const artistName = artist?.name || String(artistId);
         // 同上：歌手页的曲目卡片带着同一张歌手的入口，点它不该再压一层同样的歌手页。
         if (selectedCollection.type === 'artist' && String(selectedCollection.id) === String(artistId)) {
             return;
         }
-        if (source === 'online') {
+        if (providerId) {
             let resolvedArtistId = artistId;
             if (track) {
                 try {
@@ -452,7 +459,7 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
             }
             handlePushCollection({
                 source: 'online',
-                providerId: selectedCollection.providerId,
+                providerId,
                 id: resolvedArtistId,
                 name: artistName,
                 type: 'artist',

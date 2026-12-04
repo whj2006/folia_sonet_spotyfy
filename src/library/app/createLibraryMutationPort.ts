@@ -4,7 +4,7 @@ import type { LocalGridViewCollectionDescriptor } from '../core/collection/colle
 import type { LibraryMutationPort, LibraryPlaylistOption } from '../core/shared/ports.contract';
 import { deleteFolderSongs, resyncAllFolders, resyncFolder } from '../../services/localMusicService';
 import { deleteLocalPlaylist, removeSongsFromLocalPlaylist, updateLocalPlaylist } from '../../services/localPlaylistService';
-import { downloadLocalPlaylistM3u8 } from '../../services/localPlaylistFileService';
+import { downloadLocalPlaylist } from '../../services/localPlaylistFileService';
 import { getNavidromeConfig, navidromeApi } from '../../services/navidromeService';
 import { isLocalGridViewCollection } from '../../components/app/home/gridViewCollectionAdapters';
 import type { HomeSurfaceProps } from '../../components/app/home/homeSurfaceTypes';
@@ -94,7 +94,7 @@ export const createLibraryMutationPort = ({
         exportPlaylist: async (playlistId) => {
             const playlist = surface.localPlaylists.find(item => item.id === playlistId);
             if (!playlist) return;
-            downloadLocalPlaylistM3u8(playlist, surface.localSongs);
+            if (await downloadLocalPlaylist(playlist, surface.localSongs) !== 'saved') return;
             surface.onStatusMessage?.({
                 type: 'success',
                 text: t('localMusic.playlistExportSuccess', { name: playlist.name }),

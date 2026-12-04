@@ -69,6 +69,11 @@ export const normalizePlaybackSongSource = <T extends SongResult>(song: T): T & 
     song.sourceRef ? song as T & { sourceRef: PlaybackSourceRef } : { ...song, sourceRef: getPlaybackSourceRef(song) }
 );
 
+export const canSaveInFoliaPlaylist = (song: SongResult): boolean => {
+    const source = getPlaybackSourceRef(song);
+    return Boolean(source.mediaId && (source.kind === 'local' || source.kind === 'online'));
+};
+
 export const getOnlineProviderIdForSong = (
     song: SongResult | null | undefined,
 ): OnlineProviderId | null => {

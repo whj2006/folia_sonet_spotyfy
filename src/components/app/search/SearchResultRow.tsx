@@ -158,7 +158,7 @@ const SearchResultRow: React.FC<SearchResultRowProps> = ({
                         <NotebookPen size={16} />
                     </button>
                 )}
-                {!isUnavailable && onSaveTrackToPlaylist && canSaveTrackToPlaylist?.(track) && (
+                {onSaveTrackToPlaylist && canSaveTrackToPlaylist?.(track) && (
                     <button
                         type="button"
                         onClick={() => onSaveTrackToPlaylist(track)}

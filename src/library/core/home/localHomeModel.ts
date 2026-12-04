@@ -213,11 +213,11 @@ export const buildLocalHomeGroups = (
             type: 'playlist' as const,
             name: playlist.name,
             songs: playlistSongs,
-            coverUrl: getLocalCoverUrlOf(playlistSongs),
+            coverUrl: getLocalCoverUrlOf(playlistSongs) || playlist.remoteTracks?.find(song => song.album.coverUrl)?.album.coverUrl,
             id: `playlist-${playlist.id}`,
             playlistId: playlist.id,
-            trackCount: playlistSongs.length,
-            description: playlist.isFavorite ? t('localMusic.favoritePlaylist') : t('home.playlists'),
+            trackCount: playlistSongs.length + (playlist.remoteTracks?.length ?? 0),
+            description: playlist.isFavorite ? t('localMusic.favoritePlaylist') : t('playlist.foliaPlaylists'),
             isVirtual: playlist.isFavorite,
         };
     });
@@ -249,7 +249,7 @@ export const LOCAL_HOME_SECTIONS: readonly LocalHomeSectionDefinition[] = [
     { key: 'folders', row: 0, labelKey: 'localMusic.foldersAndPlaylists', emptyKey: 'localMusic.noFoldersFound' },
     { key: 'albums', row: 1, labelKey: 'localMusic.albums', emptyKey: 'localMusic.noAlbumsFound' },
     { key: 'artists', row: 2, labelKey: 'localMusic.artists', emptyKey: 'localMusic.noArtistsFound' },
-    { key: 'playlists', row: 3, labelKey: 'localMusic.customPlaylists', fallbackLabelKey: 'home.playlists', emptyKey: 'localMusic.noPlaylistsFound' },
+    { key: 'playlists', row: 3, labelKey: 'playlist.foliaPlaylists', fallbackLabelKey: 'home.playlists', emptyKey: 'localMusic.noPlaylistsFound' },
 ];
 
 /** activeRow 对应的 section（越界时回到 folders）。 */

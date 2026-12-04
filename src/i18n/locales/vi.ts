@@ -1445,7 +1445,7 @@ export default {
             },
             "grid-export-playlist": {
                 "title": "Xuất danh sách phát này",
-                "description": "Lưu danh sách phát nội bộ này thành tệp m3u8"
+                "description": "Xuất danh sách phát Folia dưới dạng JSON hoặc M3U8"
             },
             "grid-edit-entity": {
                 "title": "Chỉnh sửa album hoặc nghệ sĩ này",
@@ -3086,6 +3086,9 @@ export default {
         "vipOnly": "Chỉ VIP"
     },
     "playlist": {
+        "foliaPlaylists": "Danh sách phát Folia",
+        "createFoliaPlaylist": "Tạo danh sách phát Folia",
+        "createProviderPlaylist": "Tạo danh sách phát trên {{provider}}",
         "play": "Phát",
         "viewTracks": "Xem bài hát",
         "locatePlaying": "Định vị bài hát đang phát trên trang này",

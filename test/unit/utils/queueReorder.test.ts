@@ -69,15 +69,17 @@ describe('moveQueueItemToNext', () => {
 });
 
 describe('canSaveQueueAsLocalPlaylist', () => {
-    it('needs a local current song and an all-local, non-empty queue', () => {
+    it('needs a current song and a non-empty queue Folia can store', () => {
         const queue = [localSong(1), localSong(2)];
         expect(canSaveQueueAsLocalPlaylist(queue[0], queue)).toBe(true);
         expect(canSaveQueueAsLocalPlaylist(queue[0], [])).toBe(false);
         expect(canSaveQueueAsLocalPlaylist(null, queue)).toBe(false);
-        expect(canSaveQueueAsLocalPlaylist(onlineSong(9), queue)).toBe(false);
+        expect(canSaveQueueAsLocalPlaylist(onlineSong(9), queue)).toBe(true);
     });
 
-    it('refuses mixed-source queues', () => {
-        expect(canSaveQueueAsLocalPlaylist(localSong(1), [localSong(1), onlineSong(2)])).toBe(false);
+    it('saves local and online tracks together while excluding external stages', () => {
+        expect(canSaveQueueAsLocalPlaylist(localSong(1), [localSong(1), onlineSong(2)])).toBe(true);
+        const stage = { ...onlineSong(2), sourceRef: { kind: 'stage' as const, mediaId: 'stage-2' } };
+        expect(canSaveQueueAsLocalPlaylist(localSong(1), [localSong(1), stage])).toBe(false);
     });
 });

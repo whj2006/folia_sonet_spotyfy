@@ -1,5 +1,5 @@
 import type { SongResult } from '../types';
-import { getPlaybackSongSource, hasMixedPlaybackSources, isLocalPlaybackSong } from './appPlaybackGuards';
+import { canSaveInFoliaPlaylist } from './appPlaybackGuards';
 
 // src/utils/queueReorder.ts
 // 播放队列的纯变换与判定：单项移动（墙面工具的队列浮岛拖拽、Electron 舞台的 move 请求共用）、「下一首播放」的挪动，
@@ -32,13 +32,7 @@ export const moveQueueItemToNext = <T>(queue: readonly T[], index: number, curre
     return moveQueueItem(queue, index, index < target ? target - 1 : target);
 };
 
-/**
- * 当前队列能不能存成本地歌单：正在播放的是本地歌，队列非空、全部是本地歌（不混来源）。
- * TODO: Define cross-source playlist export before enabling playlist creation for mixed queues.
- */
+/** 当前队列能否完整地保存到 Folia 歌单。 */
 export const canSaveQueueAsLocalPlaylist = (currentSong: SongResult | null | undefined, queue: readonly SongResult[]): boolean => (
-    isLocalPlaybackSong(currentSong)
-    && queue.length > 0
-    && !hasMixedPlaybackSources(queue as SongResult[])
-    && queue.every(song => getPlaybackSongSource(song) === 'local')
+    Boolean(currentSong) && queue.length > 0 && queue.every(canSaveInFoliaPlaylist)
 );

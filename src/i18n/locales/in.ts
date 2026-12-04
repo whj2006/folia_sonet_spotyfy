@@ -1445,7 +1445,7 @@ export default {
             },
             "grid-export-playlist": {
                 "title": "Ekspor daftar putar ini",
-                "description": "Simpan daftar putar lokal ini sebagai berkas m3u8"
+                "description": "Ekspor daftar putar Folia sebagai JSON atau M3U8"
             },
             "grid-edit-entity": {
                 "title": "Sunting album atau artis ini",
@@ -3083,6 +3083,9 @@ export default {
         "vipOnly": "Hanya VIP"
     },
     "playlist": {
+        "foliaPlaylists": "Daftar putar Folia",
+        "createFoliaPlaylist": "Daftar putar Folia baru",
+        "createProviderPlaylist": "Daftar putar baru di {{provider}}",
         "play": "Putar",
         "viewTracks": "Lihat lagu",
         "locatePlaying": "Temukan lagu yang diputar di halaman ini",

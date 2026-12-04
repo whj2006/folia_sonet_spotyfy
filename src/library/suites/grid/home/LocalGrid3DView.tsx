@@ -162,7 +162,8 @@ export const LocalGrid3DView: React.FC<LocalGrid3DViewProps> = ({
         title: t(action.titleKey ?? action.labelKey),
     }));
 
-    const isEmptyLibrary = directoryTrees.loaded && localSongs.length === 0 && trees.length === 0;
+    const isEmptyLibrary = directoryTrees.loaded && localSongs.length === 0 && trees.length === 0
+        && !localPlaylists.some(playlist => !playlist.isFavorite);
 
     // 首页模型交给 core 的首页 surface 句柄（探针与以后的命令面板读它，不读组件树）。
     useLibraryHomeListRegistration({
@@ -231,7 +232,7 @@ export const LocalGrid3DView: React.FC<LocalGrid3DViewProps> = ({
             <TextField
                 ref={playlistFileInputRef}
                 type="file"
-                accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl"
+                accept=".m3u,.m3u8,.json,audio/x-mpegurl,application/vnd.apple.mpegurl,application/json"
                 className="hidden"
                 onChange={(event) => {
                     const file = event.target.files?.[0];

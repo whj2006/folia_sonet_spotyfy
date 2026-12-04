@@ -938,6 +938,7 @@ class FoliaNativePlugin : Plugin() {
         val bodyText = call.getString("bodyText", "")
         val bodyBase64 = call.getString("bodyBase64", "")
         val redirect = call.getString("redirect", "follow")
+        val omitCookies = call.getBoolean("omitCookies", false) == true
         /*
          * 响应怎么回给 JS：
          *  · auto（默认）—— 文本类 Content-Type 且能按 UTF-8 严格解码时回 `bodyText`，
@@ -966,7 +967,7 @@ class FoliaNativePlugin : Plugin() {
                     // keys() 的元素标可空，OkHttp 要非空；空键跳过。
                     val headerName = headerNames.next() ?: continue
                     val headerValue = headers.opt(headerName)
-                    if (headerValue != null) {
+                    if (headerValue != null && !(omitCookies && headerName.equals("Cookie", ignoreCase = true))) {
                         // 头的值必须是可见 ASCII，否则 OkHttp 当场抛（见 sanitizeHeaderValue 的说明）。
                         // 同前：`String.valueOf` 在 Kotlin 侧不指到 java.lang.String；清空则不带。
                         val safeHeader = sanitizeHeaderValue(java.lang.String.valueOf(headerValue))
@@ -976,7 +977,7 @@ class FoliaNativePlugin : Plugin() {
             }
             // OkHttp 这里没有 cookie jar，所以要把 WebView 的 cookie 库自己带上，
             // 除非调用方已经显式塞了 Cookie 头。
-            if (headers == null || optHeader(headers, "cookie") == null) {
+            if (!omitCookies && (headers == null || optHeader(headers, "cookie") == null)) {
                 val storedCookies = CookieManager.getInstance().getCookie(url)
                 if (storedCookies != null && !storedCookies.isEmpty()) {
                     // sanitize 可能整体清空（极端脏值），那就干脆不带这个头。
@@ -1086,7 +1087,7 @@ class FoliaNativePlugin : Plugin() {
                                     responseHeaders.put(headerEntry)
                                 }
                             }
-                            storeResponseCookies(requestUrl, response)
+                            if (!omitCookies) storeResponseCookies(requestUrl, response)
                             val responseBody = response.body
                             /*
                              * 先看 Content-Length：声明就超限的直接断开，连读都不读。

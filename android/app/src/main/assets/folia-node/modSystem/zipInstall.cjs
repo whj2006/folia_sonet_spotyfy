@@ -12,6 +12,7 @@ const path = require('path');
 const { unzipSync } = require('fflate');
 
 const { validateManifest } = require('./manifest.cjs');
+const { computeSignedDigest, verifyModSignature } = require('./modSignature.cjs');
 
 // Staged installs and their rollback copies live under this directory inside
 // the user mods folder; discovery skips it (and every other dot-directory).
@@ -164,7 +165,7 @@ const createZipInstall = ({ app, isModSystemEnabled, loadAll, emitLog, serialize
      * A replaced mod's stored approval no longer matches the new content
      * digest, so an upgrade always lands disabled and must be confirmed again.
      */
-    const installModFromZip = async (zipPath) => {
+    const installModFromZip = async (zipPath, market = null) => {
         if (!isModSystemEnabled()) {
             return { ok: false, error: 'mod-system-disabled' };
         }
@@ -237,6 +238,15 @@ const createZipInstall = ({ app, isModSystemEnabled, loadAll, emitLog, serialize
                 throw new Error('install-client-missing');
             }
 
+            // Same staged market checks as Major. Manual ZIP installs keep their existing behavior.
+            if (market !== null) {
+                if (modId !== market.id) throw new Error('market-id-mismatch');
+                if (validation.value.version !== market.version) throw new Error('market-version-mismatch');
+                const wanted = market.channel === 'beta' ? 'beta' : 'verified';
+                if (verifyModSignature(stagingDir, validation.value).status !== wanted) throw new Error('market-signature-invalid');
+                if (typeof market.digest !== 'string' || computeSignedDigest(stagingDir) !== market.digest) throw new Error('market-digest-mismatch');
+            }
+
             // Atomic-ish swap: move the old copy aside, move the new one in, and
             // put the old one back if the second rename fails.
             if (fs.existsSync(target)) {
@@ -255,7 +265,7 @@ const createZipInstall = ({ app, isModSystemEnabled, loadAll, emitLog, serialize
             removeQuietly(backupDir);
             backupTaken = false;
 
-            const modsAfterInstall = loadAll();
+            const modsAfterInstall = loadAll(modId, market);
             emitLog(modId, 'info', `installed mod ${modId} from zip`);
             return { ok: true, id: modId, mods: modsAfterInstall };
         } catch (error) {

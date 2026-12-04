@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // 带账户头的请求只许跟 YouTube 的精确主机走（ytmNativeFetch.ts）；不让原生端跟随重定向。
 
 const request = vi.hoisted(() => vi.fn());
-vi.mock('@capacitor/core', () => ({ CapacitorHttp: { request } }));
-import { setYtmNativeAgent, ytmNativeFetch } from '@/services/onlineMusic/ytm/android/ytmNativeFetch';
+vi.mock('@capacitor/core', () => ({ registerPlugin: vi.fn(), CapacitorHttp: { request } }));
+import { setYtmNativeAgent, ytmGuestFetch, ytmNativeFetch } from '@/services/onlineMusic/ytm/android/ytmNativeFetch';
 
 const answerOf = (status: number, data: unknown, url = '') => ({ status, headers: {}, data, url });
 
@@ -137,5 +137,31 @@ describe('the user agent of the sign-in session', () => {
         setYtmNativeAgent(null);
         await ytmNativeFetch('https://www.google.com/generate_204');
         expect(request.mock.calls[0][0].headers['User-Agent']).toContain('Mozilla/5.0');
+    });
+});
+
+describe('public YouTube Music fetch', () => {
+    it('omits the shared cookie jar and refuses to forward account headers even for Request inputs', async () => {
+        const httpRequest = vi.fn(async () => ({ status: 200, bodyText: '{}' }));
+        vi.stubGlobal('window', {
+            Capacitor: { getPlatform: () => 'android', Plugins: { FoliaNative: { httpRequest } } },
+        });
+        try {
+            const url = 'https://music.youtube.com/youtubei/v1/search';
+            await ytmGuestFetch(new Request(url, {
+                method: 'POST',
+                headers: { Cookie: 'SAPISID=account', Authorization: 'account', 'X-Goog-AuthUser': '0' },
+                body: '{}',
+            }));
+            expect(httpRequest).toHaveBeenCalledOnce();
+            const call = httpRequest.mock.calls[0] as unknown as [{ headers: Record<string, string>; omitCookies: boolean; redirect: string; bodyText: string }];
+            expect(call[0]).toMatchObject({ omitCookies: true, redirect: 'manual', bodyText: '{}' });
+            expect(Object.keys(call[0].headers)).not.toEqual(expect.arrayContaining(['cookie', 'authorization']));
+            expect(call[0].headers).not.toHaveProperty('x-goog-authuser');
+            await expect(ytmGuestFetch('https://outside.test/search')).rejects.toThrow('YouTube HTTPS');
+            expect(httpRequest).toHaveBeenCalledOnce();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });

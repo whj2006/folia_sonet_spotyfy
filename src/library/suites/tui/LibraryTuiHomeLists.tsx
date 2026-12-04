@@ -205,7 +205,8 @@ export const LibraryTuiLocalList: React.FC<LibraryTuiListCommonProps & {
         else if (id === 'import-playlist') playlistFileInputRef.current?.click();
         else if (id === 'scan-device-music') void homeActions.scanDeviceMusic();
     };
-    const isEmptyLibrary = directoryTrees.loaded && localSongs.length === 0 && directoryTrees.trees.length === 0;
+    const isEmptyLibrary = directoryTrees.loaded && localSongs.length === 0 && directoryTrees.trees.length === 0
+        && !localPlaylists.some(playlist => !playlist.isFavorite);
 
     useLibraryHomeListRegistration({
         enabled: !isEmptyLibrary,
@@ -241,7 +242,7 @@ export const LibraryTuiLocalList: React.FC<LibraryTuiListCommonProps & {
         <TextField
             ref={playlistFileInputRef}
             type="file"
-            accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl"
+            accept=".m3u,.m3u8,.json,audio/x-mpegurl,application/vnd.apple.mpegurl,application/json"
             className="hidden"
             data-tui-playlist-file
             onChange={(event) => {

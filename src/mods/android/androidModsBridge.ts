@@ -33,7 +33,7 @@ interface FoliaModsPluginShape {
     listMods(): Promise<ModsListPayload>;
     reloadMods(): Promise<{ mods?: ModRuntimeInfo[] }>;
     setModEnabled(options: { id: string; enabled: boolean }): Promise<{ ok?: boolean; error?: string; mods?: ModRuntimeInfo[] }>;
-    installModFromZip(options: { zipPath: string }): Promise<{ ok?: boolean; id?: string; error?: string }>;
+    installModFromZip(options: { zipPath: string; market?: MarketZipExpectation }): Promise<{ ok?: boolean; id?: string; error?: string }>;
     installModFromZipFile(options: { name: string; base64: string }): Promise<{ ok?: boolean; id?: string; error?: string }>;
     deleteMod(options: { modId: string }): Promise<{ ok?: boolean; error?: string; mods?: ModRuntimeInfo[] }>;
     invokeModNetFetch(options: { modId: string; url: string; init?: Record<string, unknown> }): Promise<{ ok?: boolean; result?: unknown; error?: string }>;
@@ -49,6 +49,8 @@ interface FoliaModsPluginShape {
     openModsDirectory(): Promise<{ ok?: boolean; error?: string; path?: string }>;
     addListener(event: 'modsEvent', listener: (event: { payload?: string }) => void): Promise<{ remove: () => void }>;
 }
+
+type MarketZipExpectation = { id: string; version: string; digest: string | null; channel: string };
 
 const FoliaMods = registerPlugin<FoliaModsPluginShape>('FoliaMods');
 
@@ -219,6 +221,17 @@ export const createAndroidModsBridge = () => {
         }
     };
 
+    const installZip = (zipPath: string, market?: MarketZipExpectation) => guarded<{ ok: boolean; id?: string; error?: string }>(
+        async () => {
+            // install-zip replies with { ok, id } directly on older hosts.
+            const envelope = await FoliaMods.installModFromZip({ zipPath, ...(market ? { market } : {}) });
+            const result = envelope as typeof envelope & { result?: typeof envelope };
+            const answer = result?.result ?? result;
+            return { ok: answer?.ok === true, id: answer?.id, error: answer?.error ?? result?.error };
+        },
+        { ok: false, error: 'node-unavailable' },
+    );
+
     return {
         // ---- 清单与生命周期
         listMods: () => guarded<ModsListPayload>(async () => {
@@ -263,20 +276,8 @@ export const createAndroidModsBridge = () => {
             };
         }, { ok: false, error: 'node-unavailable', mods: [] }),
 
-        installModFromZip: (zipPath: string) => guarded<{ ok: boolean; id?: string; error?: string }>(
-            async () => {
-                /*
-                 * install-zip 和 list/reload 不一样：它把结果平铺在回应最外层
-                 * （{ ok, id, mods }），没有 `result` 这一层，所以不能用 unwrap 取。
-                 */
-                const envelope = (await FoliaMods.installModFromZip({ zipPath })) as
-                    | { ok?: boolean; id?: string; error?: string; result?: unknown }
-                    | undefined;
-                const inner = (envelope?.result ?? envelope) as { ok?: boolean; id?: string; error?: string } | undefined;
-                return { ok: Boolean(inner?.ok), id: inner?.id, error: inner?.error ?? envelope?.error };
-            },
-            { ok: false, error: 'node-unavailable' },
-        ),
+        installModFromZip: (zipPath: string) => installZip(zipPath),
+        installMarketModFromZip: (zipPath: string, market: MarketZipExpectation) => installZip(zipPath, market),
 
         /*
          * 安卓端从 `<input type=file>` 拿到的 zip：原生侧把 base64 写成文件，

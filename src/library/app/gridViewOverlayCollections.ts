@@ -70,7 +70,9 @@ export const resolveLiveLocalCollection = (
         ...collection,
         name: playlist.name,
         songIds,
-        trackCount: songIds.length,
+        remoteTracks: playlist.remoteTracks,
+        trackOrder: playlist.trackOrder,
+        trackCount: songIds.length + (playlist.remoteTracks?.length ?? 0),
         isVirtual: playlist.isFavorite,
     };
 };

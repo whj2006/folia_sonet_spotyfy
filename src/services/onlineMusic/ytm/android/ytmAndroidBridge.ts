@@ -9,7 +9,7 @@ import {
 import { createYtmSandbox } from './ytmAndroidSandbox';
 import { mintYtmToken } from './ytmAndroidToken';
 import { clearNativeSession, restoreNativeSession, saveNativeSession } from './ytmAndroidSessionStore';
-import { setYtmNativeAgent, ytmNativeFetch } from './ytmNativeFetch';
+import { setYtmNativeAgent, ytmGuestFetch, ytmNativeFetch } from './ytmNativeFetch';
 import { signInWithYtmNative } from './ytmAndroidSignIn';
 import { readYtmAccountHistory } from './ytmAndroidHistory';
 import { accountFromYtmWebList } from './ytmAndroidAccount';
@@ -21,7 +21,7 @@ import { accountFromYtmWebList } from './ytmAndroidAccount';
 // 会话从此带着它建（ytmAndroidSignIn.ts）。验证过真账号的会话由原生侧加密落盘（YtmSessionStore），
 // 下一次启动先读回来、再拿它对账号，对上了才算数；登出把内存里的和落盘的一起丢掉，在途的
 // 一轮操作和一轮登录也随之作废。
-// 除登录、登录状态、登出外的每个操作都先过已登录的门：这里没有访客模式，匿名什么都不做。
+// 公开歌曲搜索使用与桌面版相同的访客会话，其余数据操作需要已登录。
 // 音频保留它原本的公开路线（BotGuard 令牌换整首歌下载到缓存），但同样在登录之后才放行。
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -156,6 +156,11 @@ const signedSession = lazySession(async () => {
         retrieve_player: false, fetch: ytmNativeFetch,
     });
 }, () => `${languageOf()}|${generation}`);
+
+const guestSession = lazySession(async () => {
+    const { Innertube } = await loadLibrary();
+    return Innertube.create({ lang: languageOf(), retrieve_player: false, fetch: ytmGuestFetch });
+}, languageOf);
 
 const postJson = async (url: string, body: unknown): Promise<any> => {
     const response = await ytmNativeFetch(url, {
@@ -397,7 +402,7 @@ const seekStoredSession = async (): Promise<void> => {
     return restoring;
 };
 
-// 除登录、登录状态、登出外全部都会过的门：确认过的会话才放行，一轮在途的操作在会话结束后不许交话。
+// 需要账号的数据操作经过这道门：会话结束时，已经在途的操作不再交回数据。
 // 冷启动读回来的会话先不去过门：等它拿 cookie 问过 YouTube（validateSession 问到真账号）再说。
 const gated = (handler: Handler): Handler => async params => {
     if (!hasSession()) await seekStoredSession();
@@ -413,7 +418,7 @@ const gated = (handler: Handler): Handler => async params => {
 };
 
 const handlers: Partial<Record<YtmOperation, Handler>> = {
-    // 不受会话限制的三个之外，每个都要已登录（在 requestYtmOnAndroid 里过门）。
+    // 哪些操作需要账号由 requestYtmOnAndroid 统一决定。
     login_status: async () => {
         if (!hasSession()) await seekStoredSession();
         if (!hasSession()) return null;
@@ -462,7 +467,7 @@ const handlers: Partial<Record<YtmOperation, Handler>> = {
     },
 
     async search_songs(params) {
-        const yt = await signedSession();
+        const yt = await guestSession();
         let shelf: any;
         const continuation = pageToken(params.continuation);
         if (continuation !== undefined) {
@@ -549,7 +554,7 @@ const handlers: Partial<Record<YtmOperation, Handler>> = {
 
 // 不经过会话门的操作放在一起，其余的数据操作在 requestYtmOnAndroid 里都过门。
 const OPEN_DOOR_OPS = new Set<YtmOperation>([
-    'login_status', 'logout', 'web_login_start', 'web_login_check', 'web_login_open', 'web_login_cancel',
+    'login_status', 'logout', 'web_login_start', 'web_login_check', 'web_login_open', 'web_login_cancel', 'search_songs',
 ]);
 
 // 库和网络抛出的错带着请求地址和响应正文，只交出一个码和一句固定的话（带着它自己的 reason，如果有）。

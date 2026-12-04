@@ -1726,6 +1726,9 @@ export interface LocalPlaylist {
   id: string;
   name: string;
   songIds: string[];
+  /** Source-aware online entries and the combined order. Legacy lists only use songIds. */
+  remoteTracks?: SongResult[];
+  trackOrder?: string[];
   createdAt: number;
   updatedAt: number;
   isFavorite?: boolean;

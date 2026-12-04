@@ -2,7 +2,7 @@ import type { LocalSong } from '../../types';
 import { removeCachedCover } from '../coverCache';
 import { deleteDirHandle, deleteLocalSong as dbDeleteLocalSong, deleteLocalSongs as dbDeleteLocalSongs, getLocalSongs } from '../db';
 import { markLocalRootRemoved, normalizeLocalFolderPath, runLocalFolderMutation, setLocalFolderIgnored } from '../localLibraryFolderIgnore';
-import { getLocalPlaylists, saveLocalPlaylists } from '../localPlaylistService';
+import { removeDeletedSongIdsFromPlaylists } from '../localPlaylistService';
 import { deleteAndroidImportedAudio } from '../nativeLocalMusic';
 import { cleanupDirHandleIfUnused } from './fileHandles';
 import { getRootFolderName, songBelongsToRootFolder } from './folderPaths';
@@ -11,32 +11,6 @@ import { fileHandleMap, localCoverAssetRequestMap, removedRootGenerations, songs
 
 // src/services/localMusic/folderMutations.ts
 // Removing local songs, folders and imported roots from the app, without touching the files on disk.
-
-async function removeDeletedSongIdsFromPlaylists(songIds: string[]): Promise<void> {
-    if (songIds.length === 0) {
-        return;
-    }
-
-    const removingIds = new Set(songIds);
-    const playlists = await getLocalPlaylists();
-    let changed = false;
-    const nextPlaylists = playlists.map(playlist => {
-        const nextSongIds = playlist.songIds.filter(songId => !removingIds.has(songId));
-        if (nextSongIds.length === playlist.songIds.length) {
-            return playlist;
-        }
-
-        changed = true;
-        return {
-            ...playlist,
-            songIds: nextSongIds,
-        };
-    });
-
-    if (changed) {
-        await saveLocalPlaylists(nextPlaylists);
-    }
-}
 
 // Delete local song
 export async function deleteLocalSong(id: string): Promise<void> {

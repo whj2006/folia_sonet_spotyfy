@@ -1,16 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LocalPlaylist, LocalSong } from '@/types';
 import { createLocalPlaylist } from '@/services/localPlaylistService';
+import { saveFileWithSystemPicker } from '@/platform/nativeFileSave';
 import {
+    downloadLocalPlaylist,
     importLocalPlaylistFile,
     matchM3uPathsToLocalSongs,
     normalizeM3uPath,
     parseM3uPlaylist,
     serializeLocalPlaylistToM3u8,
+    serializeMixedFoliaPlaylist,
 } from '@/services/localPlaylistFileService';
 
 // test/unit/services/localPlaylistFileService.test.ts
 // Covers portable M3U parsing, path matching, import reporting, and relative-path export.
+
+vi.mock('@/platform/nativeFileSave', () => ({ saveFileWithSystemPicker: vi.fn() }));
 
 vi.mock('@/services/localPlaylistService', () => ({
     createLocalPlaylist: vi.fn(),
@@ -148,4 +153,45 @@ describe('localPlaylistFileService', () => {
         expect(output).toContain('LibraryA/Album/01.mp3');
         expect(output).toContain('LibraryB/Album/02.mp3');
     });
+});
+
+it('round trips a QQ track with separate public and playback IDs and strips portable credentials', async () => {
+    const local = createSong('local-track', 'Music/Album/local.mp3');
+    const remote = {
+        id: 123, name: 'QQ track', artists: [], durationMs: 200000,
+        album: { id: 4, name: 'Online', coverUrl: 'https://covers.example.org/a.jpg?token=fixture' },
+        sourceRef: { kind: 'online' as const, providerId: 'qq', mediaId: 'QQMID', providerData: { songId: 123, freeSign: 'fixture' } },
+    };
+    const playlist = {
+        id: 'list', name: 'My songs', songIds: [local.id], createdAt: 1, updatedAt: 2,
+        remoteTracks: [remote], trackOrder: ['online:qq:QQMID', 'local:local-track'],
+    };
+    const serialized = serializeMixedFoliaPlaylist(playlist, [local]);
+    expect(serialized).not.toContain('fixture');
+    const imported = await importLocalPlaylistFile(new File([serialized], 'mixed.folia-playlist.json'), [local]);
+    expect(imported.matchedSongIds).toEqual([local.id]);
+    expect(imported.onlineCount).toBe(1);
+    expect(createLocalPlaylist).toHaveBeenLastCalledWith('My songs', [], [
+        expect.objectContaining({ id: 123, sourceRef: { kind: 'online', providerId: 'qq', mediaId: 'QQMID', providerData: { songId: 123 } } }),
+        expect.objectContaining({ sourceRef: { kind: 'local', mediaId: local.id } }),
+    ]);
+});
+
+it('uses the Android file picker and preserves cancellation', async () => {
+    const playlist = { id: 'list', name: 'Folia', songIds: [], createdAt: 1, updatedAt: 2 };
+    vi.mocked(saveFileWithSystemPicker).mockResolvedValueOnce('cancelled');
+    expect(await downloadLocalPlaylist(playlist, [])).toBe('cancelled');
+    expect(saveFileWithSystemPicker).toHaveBeenLastCalledWith({
+        fileName: 'Folia.m3u8', mimeType: 'application/vnd.apple.mpegurl', content: expect.stringContaining('#EXTM3U'),
+    });
+});
+
+it('matches a saved playlist across devices where MediaStore assigned different IDs', async () => {
+    const original = createSong('old', 'Android/MediaStore/123', { fileName: 'audio.mp3', fileSize: 98760, duration: 123000 });
+    const newDevice = { ...original, id: 'new', filePath: 'Android/MediaStore/456' };
+    const reusedId = { ...original, id: 'other', fileName: 'unrelated.mp3' };
+    const playlist = { id: 'list', name: 'Folia', songIds: [original.id], createdAt: 1, updatedAt: 2 };
+    const file = new File([serializeMixedFoliaPlaylist(playlist, [original])], 'local.folia-playlist.json');
+    const result = await importLocalPlaylistFile(file, [newDevice, reusedId]);
+    expect(result.matchedSongIds).toEqual(['new']);
 });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // test/unit/ytm/ytmAndroidGate.test.ts
-// Android 上的会话门（ytmAndroidBridge.ts）：登录以外的每个操作都得等已登录的门；没有访客模式。
+// Android 上的会话门（ytmAndroidBridge.ts）：公开歌曲可用访客搜索，私有操作和音频仍需登录。
 // 会话的生命周期也在这里：登录屏交回的要验证过账号才落盘；冷启动读回的要对过真账号才过门；
 // 登出清掉内存里和盘上的；在途的那一轮在取消或登出之后，晚到的原生结果不许再立会话。
 
@@ -84,7 +84,7 @@ const accountSession = () => {
 
 describe('the YouTube Music gate on Android', () => {
     it('answers auth-required with no session and never builds one', async () => {
-        for (const operation of ['search_songs', 'audio', 'lyrics', 'album', 'artist', 'mix', 'song_detail', 'public_playlist'] as YtmOperation[]) {
+        for (const operation of ['audio', 'account_history', 'lyrics', 'album', 'artist', 'mix', 'song_detail', 'public_playlist'] as YtmOperation[]) {
             expect(await requestYtmOnAndroid(operation, { id: 'm9SMT5ipbxk', quality: 'high' }))
                 .toMatchObject({ ok: false, error: { code: 'auth-required' } });
         }
@@ -140,12 +140,22 @@ describe('the YouTube Music gate on Android', () => {
         });
     });
 
-    it('lets search pass the gate and run through the signed session', async () => {
-        const search = vi.fn(async () => ({ contents: [] }));
-        youtube.create.mockResolvedValue({ actions: { execute: vi.fn(async () => webAccount()) }, music: { search } });
-        await signedIn();
-        expect(await requestYtmOnAndroid('search_songs', { query: 'YOASOBI' })).toEqual({ ok: true, data: { items: [] } });
+    it('searches and paginates without restoring an account or opening login', async () => {
+        cannedSession.box = { cookie: 'SAPISID=kept', userAgent: 'kept UA' };
+        const search = vi.fn(async () => ({ contents: [{ type: 'MusicShelf', contents: [], continuation: 'next' }] }));
+        const execute = vi.fn(async () => ({ continuation_contents: { contents: [] } }));
+        youtube.create.mockResolvedValue({ actions: { execute }, music: { search } });
+
+        expect(await requestYtmOnAndroid('search_songs', { query: 'YOASOBI' })).toEqual({
+            ok: true, data: { items: [], continuation: 'next' },
+        });
+        expect(await requestYtmOnAndroid('search_songs', { continuation: 'next' })).toEqual({ ok: true, data: { items: [] } });
         expect(search).toHaveBeenCalledWith('YOASOBI', { type: 'song' });
+        expect(execute).toHaveBeenCalledExactlyOnceWith('/search', { continuation: 'next', client: 'YTMUSIC', parse: true });
+        expect(youtube.create).toHaveBeenCalledOnce();
+        expect(youtube.create.mock.calls[0][0]).not.toHaveProperty('cookie');
+        expect(native.restoreSession).not.toHaveBeenCalled();
+        expect(native.signIn).not.toHaveBeenCalled();
     });
 
     it('folds the native sign-in refusal into the report', async () => {
@@ -158,22 +168,22 @@ describe('the YouTube Music gate on Android', () => {
 
     it('discards an operation of a session that ended while it ran', async () => {
         let release!: (value: unknown) => void;
-        const search = vi.fn(() => new Promise(resolve => { release = resolve; }));
-        youtube.create.mockResolvedValue({ actions: { execute: vi.fn(async () => webAccount()) }, music: { search } });
+        const songDetail = vi.fn(() => new Promise(resolve => { release = resolve; }));
+        youtube.create.mockResolvedValue({ actions: { execute: (path: string) => path === '/next' ? songDetail() : webAccount() } });
         await signedIn();
-        const running = requestYtmOnAndroid('search_songs', { query: 'YOASOBI' });
-        await vi.waitFor(() => expect(search).toHaveBeenCalledOnce());
+        const running = requestYtmOnAndroid('song_detail', { id: 'm9SMT5ipbxk' });
+        await vi.waitFor(() => expect(songDetail).toHaveBeenCalledOnce());
         await requestYtmOnAndroid('logout', {});
-        release({ contents: [] });
+        release({});
         expect(await running).toMatchObject({ ok: false, error: { code: 'auth-required' } });
-        expect(search).toHaveBeenCalledOnce();
+        expect(songDetail).toHaveBeenCalledOnce();
     });
 
     it('answers with auth-required when a new sign-in starts without a cookie', async () => {
         native.signIn.mockResolvedValue({ ok: false, error: { code: 'cancelled', message: 'The YouTube Music sign-in was cancelled' } });
         expect(await requestYtmOnAndroid('web_login_start', {})).toMatchObject({ ok: false, error: { code: 'auth-required', reason: 'cancelled' } });
         // 被中途取消的登录不该留下半个会话：数据操作还是过不去。
-        expect(await requestYtmOnAndroid('search_songs', { query: 'x' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
+        expect(await requestYtmOnAndroid('song_detail', { id: 'm9SMT5ipbxk' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
     });
 
     it('discards a native sign-in whose round was cancelled while it ran', async () => {
@@ -185,7 +195,7 @@ describe('the YouTube Music gate on Android', () => {
         // 登录屏过了一阵才把 cookie 交回来：round 已经作废，cookie 不许再立会话。
         settle({ ok: true, session: { cookie: 'SAPISID=late', userAgent: 'UA' } });
         expect(await starting).toEqual({ ok: true, data: {} });
-        expect(await requestYtmOnAndroid('search_songs', { query: 'x' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
+        expect(await requestYtmOnAndroid('song_detail', { id: 'm9SMT5ipbxk' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
         expect(youtube.create).not.toHaveBeenCalled();
         expect(native.saveSession).not.toHaveBeenCalled();
     });
@@ -217,12 +227,14 @@ describe('the YouTube Music gate on Android', () => {
     it('opens the gate for a restored session only after the account read', async () => {
         cannedSession.box = { cookie: 'SAPISID=kept', userAgent: 'kept UA' };
         const called: string[] = [];
-        const getInfo = vi.fn(async () => { called.push('account'); return webAccount(); });
-        const search = vi.fn(async () => { called.push('search'); return { contents: [] }; });
-        youtube.create.mockResolvedValue({ actions: { execute: getInfo }, music: { search } });
-        expect(await requestYtmOnAndroid('search_songs', { query: 'YOASOBI' })).toEqual({ ok: true, data: { items: [] } });
-        // 先对账号、再放数据：门没有在读回来的 cookie 面前直接打开。
-        expect(called).toEqual(['account', 'search']);
+        const execute = vi.fn(async (path: string) => {
+            if (path === '/next') { called.push('detail'); return {}; }
+            called.push('account');
+            return webAccount();
+        });
+        youtube.create.mockResolvedValue({ actions: { execute } });
+        expect(await requestYtmOnAndroid('song_detail', { id: 'm9SMT5ipbxk' })).toEqual({ ok: true, data: null });
+        expect(called).toEqual(['account', 'detail']);
     });
 
     it('erases a restored session that YouTube refuses, and tells the truth about it', async () => {
@@ -238,7 +250,7 @@ describe('the YouTube Music gate on Android', () => {
         expect(native.clearSession.mock.calls.length).toBe(clears + 1);
         expect(native.clearSession).toHaveBeenLastCalledWith({ eraseCookies: false });
         expect(cannedSession.box).toBeNull();
-        expect(await requestYtmOnAndroid('search_songs', { query: 'x' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
+        expect(await requestYtmOnAndroid('song_detail', { id: 'm9SMT5ipbxk' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
         // 数据操作不再把读回来的那份当作自己的会话：真钱袋（save）一直没开过。
         expect(native.saveSession).not.toHaveBeenCalled();
     });
@@ -272,7 +284,7 @@ describe('the YouTube Music gate on Android', () => {
         await signedIn();
         expect(await requestYtmOnAndroid('web_login_check', {})).toMatchObject({ ok: true, data: { state: 'expired' } });
         expect(native.saveSession).not.toHaveBeenCalled();
-        expect(await requestYtmOnAndroid('search_songs', { query: 'x' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
+        expect(await requestYtmOnAndroid('song_detail', { id: 'm9SMT5ipbxk' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
     });
 
     it('queues logout after an in-flight save and never resurrects the disk session', async () => {
@@ -320,7 +332,7 @@ describe('the YouTube Music gate on Android', () => {
         expect(await requestYtmOnAndroid('web_login_check', {})).toMatchObject({
             ok: false, error: { code: 'unavailable', reason: 'session-save-failed' },
         });
-        expect(await requestYtmOnAndroid('search_songs', { query: 'x' })).toMatchObject({ ok: false });
+        expect(await requestYtmOnAndroid('song_detail', { id: 'm9SMT5ipbxk' })).toMatchObject({ ok: false });
         expect(cannedSession.box).toBeNull();
     });
 
@@ -328,6 +340,6 @@ describe('the YouTube Music gate on Android', () => {
         native.restoreSession.mockImplementation(async () => ({ ok: true, session: { cookie: 'SAPISID=half' } }));
         expect(await requestYtmOnAndroid('login_status', {})).toEqual({ ok: true, data: null });
         expect(youtube.create).not.toHaveBeenCalled();
-        expect(await requestYtmOnAndroid('search_songs', { query: 'x' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
+        expect(await requestYtmOnAndroid('song_detail', { id: 'm9SMT5ipbxk' })).toMatchObject({ ok: false, error: { code: 'auth-required' } });
     });
 });

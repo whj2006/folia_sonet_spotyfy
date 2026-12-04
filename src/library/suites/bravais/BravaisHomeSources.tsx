@@ -165,7 +165,8 @@ export const BravaisHomeLocal: React.FC<BravaisHomeSourceCommonProps & {
     };
     const runActionRef = useRef(runAction);
     runActionRef.current = runAction;
-    const isEmptyLibrary = directoryTrees.loaded && localSongs.length === 0 && directoryTrees.trees.length === 0;
+    const isEmptyLibrary = directoryTrees.loaded && localSongs.length === 0 && directoryTrees.trees.length === 0
+        && !localPlaylists.some(playlist => !playlist.isFavorite);
     // 空曲库时墙面上写一段背景说明（从缝的「⋯」导入文件夹）。
     const canImportFolder = localActions.some(action => action.id === 'import-folder');
     const wallHint = useMemo(() => (isEmptyLibrary ? localWallHint(canImportFolder, t) : undefined), [canImportFolder, isEmptyLibrary, t]);
@@ -241,7 +242,7 @@ export const BravaisHomeLocal: React.FC<BravaisHomeSourceCommonProps & {
             <input
                 ref={playlistFileInputRef}
                 type="file"
-                accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl"
+                accept=".m3u,.m3u8,.json,audio/x-mpegurl,application/vnd.apple.mpegurl,application/json"
                 hidden
                 data-bravais-playlist-file
                 onChange={(event) => {

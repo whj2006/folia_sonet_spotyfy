@@ -58,7 +58,7 @@ export const createLibraryHomePort = (getSurface: () => HomePortSurface): Librar
             const result = await importLocalPlaylistFile(file, getSurface().localSongs);
             return {
                 playlistName: result.playlist?.name ?? null,
-                matchedCount: result.matchedSongIds.length,
+                matchedCount: result.matchedSongIds.length + (result.onlineCount ?? 0),
                 skippedCount: result.unmatchedPaths.length + result.ambiguousPaths.length,
             };
         },

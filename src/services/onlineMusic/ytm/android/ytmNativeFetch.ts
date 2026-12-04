@@ -1,5 +1,6 @@
 import { CapacitorHttp } from '@capacitor/core';
 import { ytmCookieAuthorization } from './ytmAndroidAuth';
+import { createNativeFetch } from '../../../nativeHttpFetch';
 
 // src/services/onlineMusic/ytm/android/ytmNativeFetch.ts
 // Android App 里给 youtubei.js 和 BotGuard 用的 fetch：YouTube 的接口不给 https://localhost 回 CORS 头，
@@ -31,6 +32,24 @@ export const setYtmNativeAgent = (agent: string | null): void => {
 const urlOf = (input: RequestInfo | URL): string => (
     typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 );
+
+/** Public catalog requests use a separate connection without the WebView cookie jar. */
+export const ytmGuestFetch: typeof fetch = async (input, init) => {
+    const target = new URL(urlOf(input));
+    if (target.protocol !== 'https:' || target.username || target.password || target.port || !ACCOUNT_HOSTS.has(target.hostname)) {
+        throw new Error('YouTube Music guest search needs a YouTube HTTPS address');
+    }
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+    ACCOUNT_HEADERS.forEach(key => headers.delete(key));
+    DROPPED_HEADERS.forEach(key => headers.delete(key));
+    headers.set('user-agent', DESKTOP_AGENT);
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const body = method === 'GET' || method === 'HEAD' ? undefined : await bodyOf(input, init);
+    return createNativeFetch(REQUEST_LIMIT_MS)(target, {
+        ...init, method, body, headers, credentials: 'omit', redirect: 'manual',
+    });
+};
 
 /** 错误里说的地址：只 scheme 和主机（解析不开时截在查询串之前），不带路径、查询、用户信息。 */
 const safeSite = (raw: string): string => {

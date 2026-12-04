@@ -860,7 +860,11 @@ const loadAll = () => {
 const zipInstall = createZipInstall({
     app,
     isModSystemEnabled: () => true,
-    loadAll,
+    loadAll: (id, market) => {
+        // A verified update is installed inactive until the listener enables the new package.
+        if (market) writeEnabled(id, false, null);
+        return loadAll();
+    },
     // 桌面端的签名是 (modId, level, message)；安卓这边统一成 (level, message, details)。
     emitLog: (modId, level, message) => {
         if (message === undefined) {
@@ -913,12 +917,12 @@ const operations = {
         return { ok: true, list };
     },
 
-    'install-zip': async ({ zipPath }) => {
-        const result = await zipInstall.installModFromZip(zipPath);
+    'install-zip': async ({ zipPath, market }) => {
+        const result = await zipInstall.installModFromZip(zipPath, market);
         if (result && result.ok) {
             // 安卓上没有桌面端那套原生确认框；用户主动装包即为明确意图，直接启用。
             const item = discoverMods().entries.get(result.id);
-            if (item) {
+            if (item && !market) {
                 writeEnabled(result.id, true, computeModDigest(item.dirPath));
             }
             loadAll();

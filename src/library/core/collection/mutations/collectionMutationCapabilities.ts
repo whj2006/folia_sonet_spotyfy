@@ -5,6 +5,7 @@ import type { CollectionResourceKind } from '../../shared/resource.contract';
 import type { LibraryCapability } from '../../shared/capability.contract';
 import type { LibraryMutationPort } from '../../shared/ports.contract';
 import { supportsLocalCollectionCover } from '../cover/localCollectionCover';
+import { getPlaybackSongKey } from '../../../../utils/appPlaybackGuards';
 import type {
     CollectionMutationBranches,
     CollectionMutationCapabilities,
@@ -164,7 +165,7 @@ export const isSerializedRemoval = (kind: CollectionEntryRemovalKind | null): bo
 
 /** 本地歌曲在歌单里的 id：与 localPlaylistService 按 songId 删除的语义一致。 */
 export const localPlaylistSongIdOf = (track: SongResult): string => (
-    (track as UnifiedSong).localRef?.songId || String(track.id)
+    (track as UnifiedSong).localRef?.songId || (track.sourceRef?.kind === 'online' ? getPlaybackSongKey(track) : String(track.id))
 );
 
 /** 「匹配在线信息」只对带本地引用的歌有意义。 */

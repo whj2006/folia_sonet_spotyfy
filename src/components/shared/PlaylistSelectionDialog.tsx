@@ -43,6 +43,7 @@ interface PlaylistSelectionDialogProps {
     /** 就地新建：输入名字后建好并放进去；给了它就不用 onCreate。 */
     onCreateNamed?: (name: string) => Promise<void>;
     createLabel?: string;
+    alternateCreate?: { label: string; onCreateNamed: (name: string) => Promise<void> };
     /**
      * 列表下面多一个「不进歌单，只要曲库里有」这类动作。
      *
@@ -78,6 +79,7 @@ const PlaylistSelectionDialog: React.FC<PlaylistSelectionDialogProps> = ({
     onCreate,
     onCreateNamed,
     createLabel,
+    alternateCreate,
     secondaryAction,
 }) => {
     const { t } = useTranslation();
@@ -87,6 +89,7 @@ const PlaylistSelectionDialog: React.FC<PlaylistSelectionDialogProps> = ({
     const [query, setQuery] = React.useState('');
     // 就地新建：null 是收着；字符串是正在输入的名字。
     const [draftName, setDraftName] = React.useState<string | null>(null);
+    const [createAlternate, setCreateAlternate] = React.useState(false);
     const [isCreating, setIsCreating] = React.useState(false);
     // 每次打开记一代：一个慢请求结束时只关它自己那一次打开的选择器，不关之后又打开的那个。
     const openRunRef = React.useRef(0);
@@ -99,6 +102,7 @@ const PlaylistSelectionDialog: React.FC<PlaylistSelectionDialogProps> = ({
             setSecondaryBusy(false);
             setQuery('');
             setDraftName(null);
+            setCreateAlternate(false);
             setIsCreating(false);
         }
     }, [isOpen]);
@@ -109,8 +113,9 @@ const PlaylistSelectionDialog: React.FC<PlaylistSelectionDialogProps> = ({
     const shownRegular = needle ? regular.filter(item => item.name.toLocaleLowerCase().includes(needle)) : regular;
     const shown = needle ? shownRegular : [...liked, ...shownRegular];
     const busy = submittingId !== null || isCreating || secondaryBusy;
-    const canCreate = Boolean(onCreateNamed || onCreate);
+    const canCreate = Boolean(onCreateNamed || onCreate || alternateCreate);
     const label = createLabel || t('localMusic.createPlaylist');
+    const submitName = createAlternate ? alternateCreate?.onCreateNamed : onCreateNamed;
 
     const pick = async (id: string | number) => {
         const run = openRunRef.current;
@@ -125,11 +130,11 @@ const PlaylistSelectionDialog: React.FC<PlaylistSelectionDialogProps> = ({
 
     const confirmCreate = async () => {
         const name = draftName?.trim();
-        if (!onCreateNamed || !name || busy) return;
+        if (!submitName || !name || busy) return;
         const run = openRunRef.current;
         try {
             setIsCreating(true);
-            await onCreateNamed(name);
+            await submitName(name);
             if (openRunRef.current === run) onClose();
         } finally {
             setIsCreating(false);
@@ -239,7 +244,7 @@ const PlaylistSelectionDialog: React.FC<PlaylistSelectionDialogProps> = ({
             )}
 
             {canCreate && (
-                draftName !== null && onCreateNamed ? (
+                draftName !== null && submitName ? (
                     <div className="mt-3 flex shrink-0 items-center gap-2" data-playlist-picker-create="">
                         <input
                             autoFocus
@@ -268,7 +273,11 @@ const PlaylistSelectionDialog: React.FC<PlaylistSelectionDialogProps> = ({
                 ) : (
                     <button
                         type="button"
-                        onClick={() => (onCreateNamed ? setDraftName('') : onCreate?.())}
+                        onClick={() => {
+                            setCreateAlternate(false);
+                            if (onCreateNamed) setDraftName('');
+                            else onCreate?.();
+                        }}
                         disabled={busy}
                         data-playlist-picker-create=""
                         className="st-t-fast mt-3 flex h-10 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--st-line)] text-[13px] text-[color:var(--st-t2)] transition-colors enabled:hover:bg-[var(--st-fill)] enabled:hover:text-[color:var(--st-t1)] disabled:cursor-not-allowed disabled:opacity-40"
@@ -277,6 +286,15 @@ const PlaylistSelectionDialog: React.FC<PlaylistSelectionDialogProps> = ({
                         {label}
                     </button>
                 )
+            )}
+
+            {alternateCreate && draftName === null && (
+                <SheetButton disabled={busy} onClick={() => {
+                    setCreateAlternate(true);
+                    setDraftName('');
+                }}>
+                    {alternateCreate.label}
+                </SheetButton>
             )}
 
             {secondaryAction && (

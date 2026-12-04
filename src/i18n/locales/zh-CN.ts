@@ -1461,7 +1461,7 @@ export default {
             },
             "grid-export-playlist": {
                 "title": "导出此歌单",
-                "description": "把这个本地歌单保存为 m3u8 文件"
+                "description": "将 Folia 歌单导出为 JSON 或 M3U8"
             },
             "grid-edit-entity": {
                 "title": "编辑此专辑或艺人",
@@ -3102,6 +3102,9 @@ export default {
         "vipOnly": "VIP 专属"
     },
     "playlist": {
+        "foliaPlaylists": "Folia 歌单",
+        "createFoliaPlaylist": "新建 Folia 歌单",
+        "createProviderPlaylist": "在 {{provider}} 新建歌单",
         "play": "播放",
         "viewTracks": "查看曲目",
         "locatePlaying": "在这一页定位正在播放的歌",

@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     buildCanonicalLocalSongIdIndex,
+    addFoliaSongsToPlaylist,
+    createLocalPlaylist,
     getLocalPlaylists,
+    removeSongsFromLocalPlaylist,
     setLocalSongFavorite,
 } from '@/services/localPlaylistService';
 import { getFromCache, getLocalSongs, saveToCache } from '@/services/db';
-import type { LocalPlaylist, LocalSong } from '@/types';
+import type { LocalPlaylist, LocalSong, SongResult } from '@/types';
+import { orderFoliaTracks } from '@/services/foliaPlaylistTracks';
 
 // test/unit/services/localPlaylistService.test.ts
 // Covers local playlist cache repair for repeated folder imports.
@@ -46,6 +50,19 @@ describe('localPlaylistService', () => {
         vi.mocked(saveToCache).mockReset();
     });
 
+    it('never overwrites saved playlists after a failed playlist or library read', async () => {
+        const readError = new Error('Temporary database read failure');
+        vi.mocked(getFromCache).mockRejectedValueOnce(readError);
+        await expect(getLocalPlaylists()).rejects.toThrow(readError);
+        expect(saveToCache).not.toHaveBeenCalled();
+
+        vi.mocked(getFromCache).mockResolvedValueOnce([{ id: 'list', name: 'Mix', songIds: ['local'] }]);
+        vi.mocked(getLocalSongs).mockRejectedValueOnce(readError);
+        await expect(getLocalPlaylists()).rejects.toThrow(readError);
+        expect(saveToCache).not.toHaveBeenCalled();
+        expect(getLocalSongs).toHaveBeenLastCalledWith({ required: true });
+    });
+
     it('keeps same child folder and file names from different roots distinct', async () => {
         const alphaSong = createSong({
             id: 'alpha',
@@ -74,7 +91,7 @@ describe('localPlaylistService', () => {
         expect(saveToCache).toHaveBeenCalledWith('local_playlists', expect.arrayContaining([
             expect.objectContaining({ isFavorite: true }),
             expect.objectContaining({ id: 'playlist', songIds: ['alpha', 'beta'] }),
-        ]));
+        ]), { required: true });
     });
 
     it('repairs repeated imports from the same root family to the canonical song id', async () => {
@@ -106,7 +123,7 @@ describe('localPlaylistService', () => {
         expect(result.find(playlist => playlist.id === 'playlist')?.songIds).toEqual(['original']);
         expect(saveToCache).toHaveBeenCalledWith('local_playlists', expect.arrayContaining([
             expect.objectContaining({ id: 'playlist', songIds: ['original'] }),
-        ]));
+        ]), { required: true });
     });
 
     it('favorites and unfavorites a repeated import through the canonical song id', async () => {
@@ -168,5 +185,37 @@ describe('localPlaylistService', () => {
         expect(index.get('duplicate')).toBe('original');
         expect(index.has('original')).toBe(false);
         expect(index.has('sole')).toBe(false);
+    });
+});
+
+describe('mixed Folia playlists', () => {
+    it('saves different providers with the same id, preserves order and removes only the chosen source', async () => {
+        let stored: unknown = [];
+        vi.mocked(getFromCache).mockImplementation(async () => stored as never);
+        vi.mocked(getLocalSongs).mockResolvedValue([]);
+        vi.mocked(saveToCache).mockImplementation(async (_key, value) => { stored = structuredClone(value); });
+        const song: SongResult = {
+            id: '42', name: 'NetEase', artists: [], album: { id: 1, name: '' }, durationMs: 120000,
+            sourceRef: { kind: 'online', providerId: 'netease', mediaId: '42', providerData: { alias: 'demo', token: 'fixture' } },
+        };
+        const other: SongResult = {
+            ...song, name: 'Spotify', sourceRef: { kind: 'online', providerId: 'spotify', mediaId: '42' },
+        };
+        const third: SongResult = { ...other, id: '43', name: 'Other', sourceRef: { ...other.sourceRef!, mediaId: '43' } };
+        const playlist = await createLocalPlaylist('Road trip', [], [song]);
+        await Promise.all([
+            addFoliaSongsToPlaylist(playlist.id, [other]),
+            addFoliaSongsToPlaylist(playlist.id, [third]),
+        ]);
+
+        const saved = (await getLocalPlaylists()).find(value => value.id === playlist.id);
+        expect(orderFoliaTracks([], saved?.remoteTracks, saved?.trackOrder).map(value => value.name))
+            .toEqual(['NetEase', 'Spotify', 'Other']);
+        expect(saved?.remoteTracks?.[0].sourceRef).toMatchObject({ providerData: { alias: 'demo' } });
+        expect(JSON.stringify(saved)).not.toContain('fixture');
+
+        await removeSongsFromLocalPlaylist(playlist.id, ['online:netease:42']);
+        const updated = (await getLocalPlaylists()).find(value => value.id === playlist.id);
+        expect(updated?.remoteTracks?.map(value => value.name)).toEqual(['Spotify', 'Other']);
     });
 });

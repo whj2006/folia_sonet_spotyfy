@@ -247,6 +247,10 @@ export default function activate(folium) {
 
     const humanError = (code) => {
         const raw = String(code ?? '');
+        if (raw.includes('unsupported folium version')) return t('此模组需要其他 Folium 版本。', 'This mod requires another Folium version.');
+        if (/^market-(signature|digest|id-mismatch|version-mismatch)/.test(raw)) {
+            return t('安装包与官方目录的签名或校验信息不一致。', 'The package failed verification against the official catalog.');
+        }
         const key = raw.split(':')[0];
         if (ERROR_TEXT[key]) return ERROR_TEXT[key];
         if (raw.startsWith('install-invalid-manifest')) return ERROR_TEXT['install-invalid-manifest'];
@@ -324,6 +328,7 @@ export default function activate(folium) {
         error: null,
         query: '',
         filter: 'all', // all | official | community | beta | installed
+        category: null,
         view: 'list', // list | detail
         detailId: null,
         jobs: new Map(), // id -> { phase, error }
@@ -342,6 +347,28 @@ export default function activate(folium) {
         if (a.major !== b.major) return a.major - b.major;
         if (a.minor !== b.minor) return a.minor - b.minor;
         return a.patch - b.patch;
+    };
+
+    // Same comparator syntax as the host's manifest, using the app version instead of the mod API version.
+    const compatible = (row) => {
+        const apiMajor = folium.host?.folium?.major ?? 1;
+        if ((row.folium && row.folium !== apiMajor) || (row.kind === 'source' && apiMajor < 2)) return false;
+        const range = row.folia?.trim();
+        const appVersion = folium.host?.folia;
+        if (!range || range === '*' || !parseVersion(appVersion)) return true;
+        return range.split(/\s+/).every(token => {
+            const match = /^(>=|<=|>|<|=|\^)?(\d+\.\d+\.\d+)$/.exec(token);
+            if (!match) return false;
+            const order = compareVersion(appVersion, match[2]);
+            switch (match[1]) {
+                case '>=': return order >= 0;
+                case '<=': return order <= 0;
+                case '>': return order > 0;
+                case '<': return order < 0;
+                case '^': return order >= 0 && parseVersion(appVersion).major === parseVersion(match[2]).major;
+                default: return order === 0;
+            }
+        });
     };
 
     const formatSize = (bytes) => {
@@ -387,7 +414,8 @@ export default function activate(folium) {
             const installed = state.installed.get(mod.id) ?? null;
             const host = state.host.get(mod.id) ?? null;
             const installedVersion = installed?.version ?? host?.version ?? null;
-            const hasUpdate = Boolean(installedVersion) && compareVersion(mod.version, installedVersion) > 0;
+            const supported = compatible(mod);
+            const hasUpdate = supported && Boolean(installedVersion) && compareVersion(mod.version, installedVersion) > 0;
             return {
                 ...mod,
                 installedVersion,
@@ -396,6 +424,7 @@ export default function activate(folium) {
                 status: host?.status ?? null,
                 signature: host?.signature ?? null,
                 hasUpdate,
+                supported,
             };
         });
 
@@ -437,6 +466,7 @@ export default function activate(folium) {
         const settings = readSettings();
         const query = state.query.trim().toLowerCase();
         return rows().filter((row) => {
+            if (state.category && row.category !== state.category) return false;
             if (state.filter === 'installed' && !row.installed) return false;
             if (state.filter === 'official' && row.origin !== 'official') return false;
             if (state.filter === 'community' && row.origin !== 'community') return false;
@@ -445,7 +475,7 @@ export default function activate(folium) {
                 return false;
             }
             if (!query) return true;
-            return [row.name, row.id, row.author, row.description, row.owners.join(' ')]
+            return [row.name, row.id, row.author, row.description, row.owners.join(' '), ...(row.tags ?? [])]
                 .join(' ')
                 .toLowerCase()
                 .includes(query);
@@ -516,11 +546,14 @@ export default function activate(folium) {
             return { ok: false, error: 'no-bridge' };
         }
         const answer = await api.setModEnabled(id, true);
+        const installed = answer?.mods?.find(row => row.id === id);
+        if (installed && installed.status !== 'loaded') return { ok: false, error: installed.error || t('模组未能加载。', 'The mod could not load.') };
         return { ok: answer?.ok === true, error: answer?.error ?? null };
     };
 
     const install = async (row) => {
         if (jobOf(row.id)) return;
+        if (row.supported === false) return;
         if (!row.download) {
             toast(t('这个模组没有可下载的包。', 'This mod has no downloadable package.'), 'error');
             return;
@@ -547,7 +580,9 @@ export default function activate(folium) {
                 setJob(row.id, { phase: 'error', error: humanError('no-install-bridge') });
                 return;
             }
-            const answer = await api.installModFromZip(download.path);
+            const answer = api.installMarketModFromZip
+                ? await api.installMarketModFromZip(download.path, { id: row.id, version: row.version, digest: row.digest, channel: row.channel })
+                : await api.installModFromZip(download.path);
             if (!answer?.ok) {
                 const message = humanError(answer?.error);
                 setJob(row.id, { phase: 'error', error: message });
@@ -557,6 +592,12 @@ export default function activate(folium) {
 
             // 装好了：宿主的安装器已经做过一次 loadAll，包也不再需要。
             void rpc('market.dropPackage', { path: download.path });
+
+            if (api.installMarketModFromZip) {
+                setJob(row.id, null);
+                toast(t(`已安装「${row.name}」。请在市场中启用。`, `${row.name} installed. Use Enable to load it.`), 'info');
+                return;
+            }
 
             setJob(row.id, { phase: 'enable' });
             const enabled = await enableMod(row.id);
@@ -603,7 +644,10 @@ export default function activate(folium) {
     };
 
     const openInBrowser = (url) => {
-        if (!url) return;
+        try {
+            const target = new URL(url);
+            if (target.protocol !== 'https:' || target.username || target.password) return;
+        } catch { return; }
         const api = window.electron;
         if (api?.openExternalUrl) {
             void api.openExternalUrl(url);
@@ -651,6 +695,7 @@ export default function activate(folium) {
         } else if (row.installed) {
             badges.push(`<span class="mm-tag is-installed">${esc(t('已安装', 'Installed'))}</span>`);
         }
+        if (row.supported === false) badges.push(`<span class="mm-tag">${esc(t('版本不兼容', 'Incompatible'))}</span>`);
         return badges.join('');
     };
 
@@ -662,6 +707,7 @@ export default function activate(folium) {
     };
 
     const cardAction = (row) => {
+        if (row.supported === false && !row.installed) return '';
         const job = jobOf(row.id);
         if (job && job.phase !== 'error') {
             const label =
@@ -737,6 +783,17 @@ export default function activate(folium) {
     const listHtml = () => {
         const settings = readSettings();
         const list = visibleRows();
+        if (state.filter === 'awesome') {
+            const query = state.query.trim().toLowerCase();
+            const external = (state.catalog?.awesome ?? []).filter(entry => (
+                (!state.category || entry.category === state.category) &&
+                [entry.name, entry.description, ...entry.tags].join(' ').toLowerCase().includes(query)
+            ));
+            return external.length ? `<div class="mm-grid">${external.map(entry => (
+                `<article class="mm-card"><div class="mm-card-main"><div class="mm-card-name">${esc(entry.name)}</div>` +
+                `<p class="mm-card-desc">${esc(entry.description)}</p><a data-act="external" data-url="${esc(entry.url)}">${esc(t('项目页面', 'Project page'))}</a></div></article>`
+            )).join('')}</div>` : `<div class="mm-empty">${esc(t('没有匹配的项目。', 'No matching projects.'))}</div>`;
+        }
 
         if (state.loading && !state.catalog && list.length === 0) {
             return `<div class="mm-state">${esc(t('正在读取官方模组市场…', 'Loading the official market…'))}</div>`;
@@ -790,7 +847,7 @@ export default function activate(folium) {
                 ? esc(row.keyLabel)
                 : esc(t('未签名（本地模组不受官方签名约束）', 'Unsigned'));
 
-        const action = job && job.phase !== 'error'
+        const action = row.supported === false && !row.installed ? '' : job && job.phase !== 'error'
             ? `<button class="mm-btn is-primary" disabled>${esc(
                 job.phase === 'download' ? t('下载中…', 'Downloading…')
                     : job.phase === 'install' ? t('安装中…', 'Installing…')
@@ -832,6 +889,8 @@ export default function activate(folium) {
             row.source ? `<a data-act="external" data-url="${esc(row.source)}">${esc(t('源码仓库', 'Source'))}</a>` : '',
             row.page ? `<a data-act="external" data-url="${esc(row.page)}">${esc(t('官网页面', 'Official page'))}</a>` : '',
             row.download ? `<a data-act="external" data-url="${esc(row.download.url)}">${esc(t('直接下载 zip', 'Download zip'))}</a>` : '',
+            row.readme ? `<a data-act="external" data-url="${esc(row.readme)}">README</a>` : '',
+            row.bugs ? `<a data-act="external" data-url="${esc(row.bugs)}">${esc(t('反馈问题', 'Report issue'))}</a>` : '',
         ].filter(Boolean).join(' · ');
 
         return (
@@ -887,6 +946,13 @@ export default function activate(folium) {
             toolbar.querySelectorAll('[data-filter]').forEach((element) => {
                 element.classList.toggle('is-on', element.dataset.filter === state.filter);
             });
+            const categories = toolbar.querySelector('[data-categories]');
+            if (categories) {
+                const list = state.catalog?.categories ?? [];
+                categories.innerHTML = list.length ? [
+                    { id: '', label: { en: 'All categories', 'zh-CN': '全部分类' } }, ...list,
+                ].map(({ id, label }) => `<button class="mm-chip${id === (state.category ?? '') ? ' is-on' : ''}" data-category="${esc(id)}">${esc(label?.[isZh() ? 'zh-CN' : 'en'] ?? id)}</button>`).join('') : '';
+            }
             const input = toolbar.querySelector('input[data-search]');
             if (input && input.value !== state.query) {
                 input.value = state.query;
@@ -968,6 +1034,12 @@ export default function activate(folium) {
     };
 
     const onToolbarClick = (event) => {
+        const category = event.target instanceof Element ? event.target.closest('[data-category]') : null;
+        if (category) {
+            state.category = category.dataset.category || null;
+            paint();
+            return;
+        }
         const chip = event.target instanceof Element ? event.target.closest('[data-filter]') : null;
         if (chip) {
             state.filter = chip.dataset.filter || 'all';
@@ -992,7 +1064,7 @@ export default function activate(folium) {
         head.className = 'mm-head';
         head.innerHTML =
             `<div class="mm-title">${esc(t('模组市场', 'Mod market'))}<small>${esc(
-                t('官方站的全部模组，点安装就不用再走浏览器', 'Every mod from the official market, installable in place')
+                t('官方目录和社区项目', 'Official catalog and community projects')
             )}</small></div>` +
             `<div class="mm-head-actions">` +
             `<button class="mm-btn is-small is-ghost" data-act="refresh" title="${esc(t('刷新市场', 'Refresh'))}">${SVG_REFRESH}${esc(t('刷新', 'Refresh'))}</button>` +
@@ -1006,7 +1078,7 @@ export default function activate(folium) {
                 t('搜索名称、作者、说明', 'Search name, author, description')
             )}" spellcheck="false"></label>` +
             `<div class="mm-chips">` +
-            ['all', 'official', 'community', 'beta', 'installed']
+            ['all', 'official', 'community', 'beta', 'installed', 'awesome']
                 .map((key) => {
                     const label = {
                         all: t('全部', 'All'),
@@ -1014,11 +1086,12 @@ export default function activate(folium) {
                         community: t('社区', 'Community'),
                         beta: 'Beta',
                         installed: t('已安装', 'Installed'),
+                        awesome: 'Awesome-Folia',
                     }[key];
                     return `<button class="mm-chip${state.filter === key ? ' is-on' : ''}" data-filter="${key}">${esc(label)}</button>`;
                 })
                 .join('') +
-            `</div>`;
+            `</div><div class="mm-chips" data-categories></div>`;
 
         body = document.createElement('div');
         body.className = 'mm-body';

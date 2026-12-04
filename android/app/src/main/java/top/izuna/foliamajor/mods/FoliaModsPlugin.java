@@ -109,6 +109,8 @@ public class FoliaModsPlugin extends Plugin implements FoliaNodeRuntime.MessageL
         String staged = stageZipForNode(zipPath);
         JSObject args = new JSObject();
         args.put("zipPath", staged == null ? zipPath : staged);
+        JSObject market = call.getObject("market");
+        if (market != null) args.put("market", market);
         forward(call, "install-zip", args);
     }
 

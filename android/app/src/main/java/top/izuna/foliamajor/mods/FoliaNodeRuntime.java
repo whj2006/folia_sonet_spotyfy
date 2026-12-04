@@ -397,6 +397,58 @@ public final class FoliaNodeRuntime {
         if (!file.delete()) Log.w(TAG, "删不掉旧的内置模组文件：" + file);
     }
 
+    /** Upgrade only the unmodified copy shipped in the previous APK. */
+    private static boolean isStockMarket(File target) throws IOException {
+        String[] files = target.list();
+        return files != null && files.length == 7
+                && hasAssetHash(new File(target, "mod.json"), "5d13e4b539c179bc2089454e41a04ab55fe529af3337617c162c720cea47e6df")
+                && hasAssetHash(new File(target, "main.cjs"), "e78e842e0bd4421686cb2243ae16501bc0c869be1a3ddeb5ef222b67a5687bb5")
+                && hasAssetHash(new File(target, "client.mjs"), "24855d41e9eed2d9ef684a3fc230022ce5f753507fc7ea11a9619ee698d8490d")
+                && hasAssetHash(new File(target, "LICENSE"), "d9fb8b9911591b6499b7d863b38e66134ce64222a39395d99a2dae10fccb067c")
+                && hasAssetHash(new File(target, "README.md"), "d4f21844b1e109f67e647ac831efd51bc1210a282818def84e32252e63fb2bb2")
+                && hasAssetHash(new File(target, "preview.png"), "5d847010bbed01a5995ea5e898e3579f90ce81538f651deb2df22accb71730e2")
+                && hasAssetHash(new File(target, "folium.sig.json"), "2d59fc4141b68b2eed721d16118be5d03a186d77615808e8915e529152966f3e");
+    }
+
+    private static boolean hasAssetHash(File file, String expected) throws IOException {
+        if (!file.isFile()) return false;
+        try (InputStream input = new java.io.FileInputStream(file)) {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            StringBuilder hex = new StringBuilder(64);
+            for (byte value : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+            return expected.contentEquals(hex);
+        } catch (java.security.NoSuchAlgorithmException error) {
+            throw new IOException(error);
+        }
+    }
+
+    /** Stage the new built-in market and restore the old directory if startup was interrupted. */
+    private static boolean upgradeStockMarket(Context context, File userDataDir, File target) throws IOException {
+        File backup = new File(userDataDir, ".stock-market-backup");
+        if (backup.exists()) {
+            if (target.exists()) deleteRecursively(backup);
+            else if (!backup.renameTo(target)) throw new IOException("Could not restore the previous market");
+        }
+        if (!isStockMarket(target)) return false;
+        File staged = new File(userDataDir, ".stock-market-staged");
+        deleteRecursively(staged);
+        try {
+            copyAssetFolder(context, BUILTIN_MODS_ASSET + "/mod-market", staged);
+            if (!target.renameTo(backup)) throw new IOException("Could not move the previous market");
+            if (!staged.renameTo(target)) {
+                if (!backup.renameTo(target)) Log.w(TAG, "Could not restore the market; will retry on startup");
+                throw new IOException("Could not install the staged market");
+            }
+            deleteRecursively(backup);
+            return true;
+        } finally {
+            deleteRecursively(staged);
+        }
+    }
+
     /**
      * 启动时把内置模组「解压」到模组根目录。
      *
@@ -420,6 +472,17 @@ public final class FoliaNodeRuntime {
             int installed = 0;
             for (String id : ids) {
                 File target = new File(modsRoot, id);
+                if ("mod-market".equals(id)) {
+                    try {
+                        if (upgradeStockMarket(context, userDataDir, target)) {
+                            installed += 1;
+                            continue;
+                        }
+                    } catch (IOException error) {
+                        Log.w(TAG, "Could not upgrade the stock mod market", error);
+                        continue;
+                    }
+                }
                 File targetManifest = new File(target, "mod.json");
                 if (targetManifest.isFile()) {
                     // 资源型内置模组（LIZI 68 舞台）：随包升级时必须覆盖，否则旧包里

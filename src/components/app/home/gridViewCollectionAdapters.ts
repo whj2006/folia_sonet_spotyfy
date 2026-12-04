@@ -13,6 +13,7 @@ import type {
 } from '../../../library/core/collection/collection.contract';
 import { buildLocalLibraryIndex, followEntityRedirect } from '../../../utils/localLibraryIndex';
 import { getLocalCoverAssetUrl } from '../../../services/localCoverAssetUrl';
+import { orderFoliaTracks } from '../../../services/foliaPlaylistTracks';
 
 // src/components/app/home/gridViewCollectionAdapters.ts
 // Converts home-surface collections into small GridView descriptors and resolves non-Netease tracks outside GridView.
@@ -206,7 +207,8 @@ export const resolveLocalGridViewTracks = (
         .filter((song): song is LocalSong => Boolean(song));
 
     // Row-sized covers: GridView renders these as list thumbnails, never full-bleed.
-    return buildLocalQueue(orderedSongs, undefined, catalog, LIST_ROW_COVER_SIZE) as SongResult[];
+    const localTracks = buildLocalQueue(orderedSongs, undefined, catalog, LIST_ROW_COVER_SIZE);
+    return orderFoliaTracks(localTracks, descriptor.remoteTracks, descriptor.trackOrder);
 };
 
 const getLocalGridViewCoverSource = (songs: LocalSong[]): string | undefined => {

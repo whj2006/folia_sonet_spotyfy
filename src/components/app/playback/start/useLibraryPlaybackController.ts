@@ -6,7 +6,7 @@ import { resolveLyricSourcePreference } from '../../../../utils/lyrics/lyricSour
 import { getFromCacheWithMigration, getLocalSong, getLocalSongs, removeFromCache, saveLocalSong, saveToCache } from '../../../../services/db';
 import { getCachedCoverUrl, loadCachedOrFetchCover } from '../../../../services/coverCache';
 import { ensureLocalSongCoverAsset } from '../../../../services/localMusicService';
-import { addSongsToLocalPlaylist, buildCanonicalLocalSongIdIndex, createLocalPlaylist, getLocalPlaylists, setLocalSongFavorite } from '../../../../services/localPlaylistService';
+import { addFoliaSongsToPlaylist, buildCanonicalLocalSongIdIndex, createLocalPlaylist, getLocalPlaylists, setLocalSongFavorite } from '../../../../services/localPlaylistService';
 import { applyLocalLibraryEntityDisplay, buildLocalQueue, buildNavidromeQueue, buildUnifiedLocalSong, buildUnifiedNavidromeSong, resolveLocalSongMetadata } from '../../../../services/playbackAdapters';
 import { getPrefetchedData, prefetchNearbySongs } from '../../../../services/prefetchService';
 import { retireBlobUrl } from '../../../../services/playbackBlobUrls';
@@ -17,8 +17,8 @@ import {
     isNavidromePlaybackSong,
     isSamePlaybackSong,
     isStagePlaybackSong,
+    canSaveInFoliaPlaylist,
     getPlaybackSongKey,
-    hasMixedPlaybackSources,
     replacePlaybackSongInQueue,
     replacePlaybackSongWhereQueued,
     resolveNavidromePlaybackCarrier,
@@ -419,40 +419,21 @@ export function useLibraryPlaybackController({
         return getFavoriteLocalPlaylist.songIds.includes(canonicalLocalSongIds.get(songId) ?? songId);
     }, [canonicalLocalSongIds, getFavoriteLocalPlaylist]);
 
-    const saveCurrentQueueAsLocalPlaylist = useCallback(async (name: string) => {
-        const trimmedName = name.trim();
-        if (!trimmedName) {
-            throw new Error('Playlist name is empty');
-        }
+    const resolveFoliaPlaylistTracks = useCallback((songs: SongResult[]): SongResult[] => {
+        if (!songs.length || !songs.every(canSaveInFoliaPlaylist)) throw new Error('Some tracks cannot be saved in Folia');
+        return songs.map(song => {
+            if (!isLocalPlaybackSong(song)) return song;
+            const local = resolveLocalSongRecord(song);
+            if (!local) throw new Error('A local song is missing');
+            return { ...song, sourceRef: { kind: 'local', mediaId: canonicalLocalSongIds.get(local.id) ?? local.id } };
+        });
+    }, [canonicalLocalSongIds, resolveLocalSongRecord]);
 
-        // TODO: Define cross-source playlist export before allowing mixed queues to be saved.
-        if (hasMixedPlaybackSources(playQueue)) {
-            throw new Error('Mixed-source queues cannot be saved as playlists yet');
-        }
-
-        const queueSongs = playQueue
-            .map(resolveLocalSongRecord)
-            .filter((song): song is LocalSong => Boolean(song?.id));
-
-        if (!queueSongs.length) {
-            throw new Error('No local songs in queue');
-        }
-
-        await createLocalPlaylist(trimmedName, queueSongs);
-        await loadLocalPlaylists();
-    }, [loadLocalPlaylists, playQueue, resolveLocalSongRecord]);
-
-    // The six below take the songs the picker was asked for: the shown song (which during a blend is
-    // not the store's current song), or a group of the scratchpad's. They are all of one source.
     const addPickedSongsToLocalPlaylist = useCallback(async (playlistId: string, songs: SongResult[]) => {
-        const localSongs = songs.map(song => (isLocalPlaybackSong(song) ? resolveLocalSongRecord(song) : null));
-        if (localSongs.length === 0 || localSongs.some(song => !song)) {
-            throw new Error('Picked songs are not all local');
-        }
-
-        await addSongsToLocalPlaylist(playlistId, localSongs as LocalSong[]);
+        const updated = await addFoliaSongsToPlaylist(playlistId, resolveFoliaPlaylistTracks(songs));
+        if (!updated) throw new Error('Selected playlist is unavailable');
         await loadLocalPlaylists();
-    }, [loadLocalPlaylists, resolveLocalSongRecord]);
+    }, [loadLocalPlaylists, resolveFoliaPlaylistTracks]);
 
     const createLocalPlaylistWithSongs = useCallback(async (name: string, songs: SongResult[]) => {
         const trimmedName = name.trim();
@@ -460,15 +441,14 @@ export function useLibraryPlaybackController({
             throw new Error('Playlist name is empty');
         }
 
-        const localSongs = songs.map(song => (isLocalPlaybackSong(song) ? resolveLocalSongRecord(song) : null));
-        if (localSongs.length === 0 || localSongs.some(song => !song)) {
-            throw new Error('Picked songs are not all local');
-        }
-
-        await createLocalPlaylist(trimmedName, localSongs as LocalSong[]);
+        await createLocalPlaylist(trimmedName, [], resolveFoliaPlaylistTracks(songs));
         await loadLocalPlaylists();
         setStatusMsg({ type: 'success', text: t('status.playlistUpdated') || '' });
-    }, [loadLocalPlaylists, resolveLocalSongRecord, setStatusMsg, t]);
+    }, [loadLocalPlaylists, resolveFoliaPlaylistTracks, setStatusMsg, t]);
+
+    const saveCurrentQueueAsLocalPlaylist = useCallback((name: string) => (
+        createLocalPlaylistWithSongs(name, playQueue)
+    ), [createLocalPlaylistWithSongs, playQueue]);
 
     const addPickedSongsToOnlinePlaylist = useCallback(async (playlist: ProviderCollection, songs: SongResult[]) => {
         const refused = songs.find(song => !omni.canAddSongToPlaylist(song));

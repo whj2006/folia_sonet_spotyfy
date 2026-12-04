@@ -1,4 +1,4 @@
-import type { LocalLibraryGroup } from '../../../types';
+import type { LocalLibraryGroup, SongResult } from '../../../types';
 import type {
     OnlineProviderId,
     ProviderArtistSummary,
@@ -54,6 +54,8 @@ export interface LocalGridViewCollectionDescriptor extends BaseGridViewCollectio
     type: LocalLibraryGroup['type'];
     id: string;
     songIds: string[];
+    remoteTracks?: SongResult[];
+    trackOrder?: string[];
     entityId?: string;
     playlistId?: string;
     isVirtual?: boolean;

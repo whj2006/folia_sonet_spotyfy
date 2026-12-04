@@ -77,18 +77,20 @@ export const clearSession = async (): Promise<void> => {
     }
 };
 
-export const saveToCache = async (key: string, data: unknown): Promise<void> => {
+export const saveToCache = async (key: string, data: unknown, options?: { required?: boolean }): Promise<void> => {
     try {
         await putCacheEntry(key, data);
     } catch (error) {
+        if (options?.required) throw error;
         console.error('Cache save failed', error);
     }
 };
 
-export const getFromCache = async <T>(key: string): Promise<T | null> => {
+export const getFromCache = async <T>(key: string, options?: { required?: boolean }): Promise<T | null> => {
     try {
         return await readCacheEntry<T>(key);
-    } catch {
+    } catch (error) {
+        if (options?.required) throw error;
         return null;
     }
 };
@@ -223,11 +225,12 @@ export const saveLocalSongs = async (songs: LocalSong[]): Promise<void> => {
     await assignImportedSongs(songs);
 };
 
-export const getLocalSongs = async (): Promise<LocalSong[]> => {
+export const getLocalSongs = async (options?: { required?: boolean }): Promise<LocalSong[]> => {
     try {
         await ensureLocalLibraryInitialized();
         return await readLocalSongs();
     } catch (error) {
+        if (options?.required) throw error;
         console.error('Failed to get local songs', error);
         return [];
     }

@@ -64,6 +64,32 @@ const resolveDownloadUrl = (raw) => {
     return url.toString();
 };
 
+const httpsLink = (raw, prefix) => {
+    if (typeof raw !== 'string' || !raw || raw.length > 512) return null;
+    try {
+        const url = new URL(raw, CATALOG_ORIGIN);
+        if (url.protocol !== 'https:' || url.username || url.password) return null;
+        if (prefix && (url.origin !== CATALOG_ORIGIN || !url.pathname.startsWith(prefix))) return null;
+        return url.href;
+    } catch { return null; }
+};
+
+const labelsOf = (value) => Array.isArray(value) ? value.filter(label => typeof label === 'string').slice(0, 24) : [];
+
+const normalizeAwesome = (entry) => {
+    if (!isObject(entry) || !MOD_ID_PATTERN.test(String(entry.id ?? ''))) return null;
+    const url = httpsLink(entry.url);
+    if (!url) return null;
+    return {
+        id: entry.id,
+        name: String(entry.name ?? entry.id).slice(0, 120),
+        description: String(entry.description ?? '').slice(0, 2000),
+        category: typeof entry.category === 'string' ? entry.category : null,
+        tags: labelsOf(entry.tags),
+        url,
+    };
+};
+
 const normalizeEntry = (entry) => {
     if (!isObject(entry) || !MOD_ID_PATTERN.test(String(entry.id ?? ''))) {
         return null;
@@ -74,6 +100,7 @@ const normalizeEntry = (entry) => {
         return null;
     }
     const preview = isObject(entry.preview) ? entry.preview : null;
+    const previewUrl = httpsLink(preview?.url, '/previews/');
     return {
         id: String(entry.id),
         name: String(entry.name ?? entry.id).slice(0, 120),
@@ -82,6 +109,11 @@ const normalizeEntry = (entry) => {
         description: String(entry.description ?? ''),
         origin: entry.origin === 'official' ? 'official' : 'community',
         channel: entry.channel === 'beta' ? 'beta' : 'release',
+        category: typeof entry.category === 'string' ? entry.category : null,
+        tags: labelsOf(entry.tags),
+        kind: entry.kind === 'source' ? 'source' : 'standard',
+        folium: Number.isInteger(entry.folium) ? entry.folium : null,
+        digest: typeof entry.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(entry.digest) ? entry.digest : null,
         keyLabel: entry.keyLabel ? String(entry.keyLabel) : '',
         keyId: entry.keyId ? String(entry.keyId) : '',
         signedAt: entry.signedAt ? String(entry.signedAt) : '',
@@ -92,8 +124,10 @@ const normalizeEntry = (entry) => {
         folia: entry.folia ? String(entry.folia) : null,
         hasMain: entry.hasMain === true,
         network: entry.hasMain === true,
-        owners: Array.isArray(entry.owners) ? entry.owners.filter((name) => typeof name === 'string') : [],
-        source: entry.source ? String(entry.source) : '',
+        owners: labelsOf(entry.owners?.map?.(owner => typeof owner === 'string' ? owner : owner?.login)),
+        source: httpsLink(entry.repository) ?? httpsLink(entry.source),
+        bugs: httpsLink(entry.bugs),
+        readme: httpsLink(entry.readme, '/readmes/'),
         path: entry.path ? String(entry.path) : '',
         download: {
             url,
@@ -101,8 +135,8 @@ const normalizeEntry = (entry) => {
             size: Number(download.size) || 0,
             sha256: String(download.sha256 ?? '').toLowerCase(),
         },
-        preview: preview?.url
-            ? { url: new URL(preview.url, CATALOG_ORIGIN).toString(), width: Number(preview.width) || 0, height: Number(preview.height) || 0 }
+        preview: previewUrl
+            ? { url: previewUrl, width: Number(preview.width) || 0, height: Number(preview.height) || 0 }
             : null,
         page: `${CATALOG_ORIGIN}/#mod-${entry.id}`,
     };
@@ -156,6 +190,8 @@ module.exports = function activate(api) {
         commit: catalog.commit ? String(catalog.commit) : '',
         repository: catalog.repository ? String(catalog.repository) : '',
         mods: catalog.mods.map(normalizeEntry).filter(Boolean),
+        categories: Array.isArray(catalog.categories) ? catalog.categories.filter(category => isObject(category) && MOD_ID_PATTERN.test(String(category.id ?? ''))) : [],
+        awesome: Array.isArray(catalog.awesome) ? catalog.awesome.map(normalizeAwesome).filter(Boolean) : [],
         ...extra,
     });
 

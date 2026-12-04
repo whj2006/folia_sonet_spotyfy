@@ -1,6 +1,5 @@
 import { LocalSong, LyricData, LocalLibrarySnapshot, LocalLibrarySnapshotFile, LocalLibrarySnapshotNode, type SongResult } from '../types';
 import { saveLocalSong, saveLocalSongs, deleteLocalSong as dbDeleteLocalSong, saveDirHandles, getDirHandles, deleteDirHandle, getLocalSongs, getLocalLibrarySnapshot, saveLocalLibrarySnapshot, deleteLocalLibrarySnapshot } from './db';
-import { getLocalPlaylists, saveLocalPlaylists } from './localPlaylistService';
 import { parseEmbeddedMetadataAsync, type EmbeddedMetadataResult } from '../utils/localMetadataWorkerClient';
 import { autoMatchBestLyric } from '../utils/lyrics/autoMatchBestLyric';
 import { normalizeLyricMatchText } from '../utils/lyrics/matchScore';
@@ -126,32 +125,6 @@ function formatImportDuration(ms: number): string {
 
 function notifyLocalMusicUpdated() {
     window.dispatchEvent(new CustomEvent(LOCAL_MUSIC_UPDATED_EVENT));
-}
-
-async function removeDeletedSongIdsFromPlaylists(songIds: string[]): Promise<void> {
-    if (songIds.length === 0) {
-        return;
-    }
-
-    const removingIds = new Set(songIds);
-    const playlists = await getLocalPlaylists();
-    let changed = false;
-    const nextPlaylists = playlists.map(playlist => {
-        const nextSongIds = playlist.songIds.filter(songId => !removingIds.has(songId));
-        if (nextSongIds.length === playlist.songIds.length) {
-            return playlist;
-        }
-
-        changed = true;
-        return {
-            ...playlist,
-            songIds: nextSongIds,
-        };
-    });
-
-    if (changed) {
-        await saveLocalPlaylists(nextPlaylists);
-    }
 }
 
 function notifyLocalMusicScanProgress(detail: LocalMusicScanProgressDetail) {

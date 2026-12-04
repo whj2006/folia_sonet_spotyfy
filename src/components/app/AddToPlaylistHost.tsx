@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import type { LocalPlaylist, SongResult, UnifiedSong } from '../../types';
-import type { ProviderCollection } from '../../types/onlineMusic';
+import type { ProviderAccountSummary, ProviderCollection } from '../../types/onlineMusic';
 import PlaylistSelectionDialog, { type PlaylistSelectionDialogItem, type PlaylistSelectionSubject } from '../shared/PlaylistSelectionDialog';
 import { getPlaybackSourceRef, resolveNavidromePlaybackCarrier } from '../../utils/appPlaybackGuards';
 import { omni } from '../../services/onlineMusic/omni';
@@ -45,27 +45,28 @@ type PlaylistEntry = PlaylistSelectionDialogItem;
 
 /** 选择器里「我喜欢」那一行的 id（在线歌的红心、Navidrome 的星标；不会和平台的歌单 id 撞上）。 */
 const LIKED_ENTRY_ID = '__folia-liked__';
+const FOLIA_ROW_PREFIX = '__folia_playlist__:';
 
 const navidromeIdOf = (song: SongResult) => resolveNavidromePlaybackCarrier(song as UnifiedSong)?.navidromeData?.id;
 
 // What kind of song this is to the picker, and whether its source takes it into a playlist.
-const describeSong = (song: SongResult | null, hasOnlinePlaylists: boolean) => {
+const describeSong = (song: SongResult | null, providers: readonly ProviderAccountSummary[]) => {
     const isStage = Boolean(song && (song as any).isStage === true);
     const isNavidrome = Boolean(song && (song as any).isNavidrome === true);
     const isLocal = Boolean(song && !isNavidrome && (((song as any).isLocal === true) || Boolean((song as any).localRef?.songId)));
     const playbackSourceRef = song ? getPlaybackSourceRef(song) : null;
     const isOnline = playbackSourceRef?.kind === 'online';
-    const canAddOnlineSong = Boolean(song && isOnline && omni.canAddSongToPlaylist(song));
-    const canCreateOnline = Boolean(song && isOnline && omni.canCreatePlaylistForSong(song));
+    const provider = isOnline ? providers.find(item => item.providerId === playbackSourceRef.providerId) : undefined;
+    const canEditOnline = Boolean(provider && (!provider.requiresAccount || provider.status === 'authenticated'));
+    const canAddOnlineSong = Boolean(song && canEditOnline && omni.canAddSongToPlaylist(song));
+    const canCreateOnline = Boolean(song && canEditOnline && omni.canCreatePlaylistForSong(song));
     // 「我喜欢」是选择器里单独的一行（走平台的红心，不是往歌单里加）：有的平台的喜欢列表根本不是歌单。
-    const canLike = Boolean(song && isOnline && omni.canLikeSong(song));
+    const canLike = Boolean(song && canEditOnline && omni.canLikeSong(song));
     return {
         isNavidrome, isLocal, isOnline, canAddOnlineSong, canCreateOnline, canLike,
         onlineProviderLabel: playbackSourceRef?.kind === 'online' ? omni.getProviderLabel(playbackSourceRef.providerId) : '',
         isApplicable: Boolean(song && !isStage && (isLocal || isOnline || isNavidrome)),
-        // Local, Navidrome and some online providers can make a playlist on the spot, so having
-        // none is not a refusal there.
-        canAdd: isLocal || (isOnline && ((canAddOnlineSong && (hasOnlinePlaylists || canCreateOnline)) || canLike)) || isNavidrome,
+        canAdd: isLocal || isOnline || isNavidrome,
     };
 };
 
@@ -120,13 +121,9 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- accounts is what getPlaylistsForSong reads
         [accounts, currentSong],
     );
-    const shownPlaylistCount = useMemo(
-        () => (shownSong ? omni.getPlaylistsForSong(shownSong).length : 0),
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- accounts is what getPlaylistsForSong reads
-        [accounts, shownSong],
-    );
-    const shown = describeSong(shownSong, shownPlaylistCount > 0);
-    const { isNavidrome, isLocal, isOnline, canCreateOnline, canLike, onlineProviderLabel, isApplicable, canAdd } = describeSong(currentSong, songPlaylists.length > 0);
+    const providers = omni.getProviderSummaries();
+    const shown = describeSong(shownSong, providers);
+    const { isNavidrome, isLocal, isOnline, canCreateOnline, canLike, canAddOnlineSong, onlineProviderLabel, isApplicable, canAdd } = describeSong(currentSong, providers);
     const needsNavidromePlaylists = isNavidrome || shown.isNavidrome;
 
     const refreshNavidromePlaylists = useCallback(async () => {
@@ -163,30 +160,37 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
         });
         const trackCount = (count: number) => `${count} ${t('playlist.tracks')}`;
 
+        const foliaRows = localPlaylists.filter(playlist => !playlist.isFavorite).map((playlist): PlaylistEntry => ({
+            id: `${FOLIA_ROW_PREFIX}${playlist.id}`,
+            name: playlist.name,
+            description: `${t('playlist.foliaPlaylists')} · ${trackCount(playlist.songIds.length + (playlist.remoteTracks?.length ?? 0))}`,
+        }));
+
         if (isLocal) {
             // 本地的「我喜欢」就是收藏歌单本身（isFavorite）：画成红心那一行，排在最前。
             const localIds = targetSongs.map(song => (song as UnifiedSong).localRef?.songId).filter((id): id is string => Boolean(id));
-            return localPlaylists.map((playlist): PlaylistEntry => ({
+            const favorites = localPlaylists.filter(playlist => playlist.isFavorite).map((playlist): PlaylistEntry => ({
                 id: playlist.id,
-                name: playlist.isFavorite ? t('localMusic.favoritePlaylist') : playlist.name,
+                name: t('localMusic.favoritePlaylist'),
                 description: trackCount(playlist.songIds.length),
-                kind: playlist.isFavorite ? 'liked' : undefined,
-                note: playlist.isFavorite && localIds.length > 0 && localIds.every(id => playlist.songIds.includes(id))
+                kind: 'liked',
+                note: localIds.length > 0 && localIds.every(id => playlist.songIds.includes(id))
                     ? t('playlist.alreadyLiked')
                     : undefined,
             }));
+            return [...favorites, ...foliaRows];
         }
 
         if (isOnline) {
-            const playlists = songPlaylists.map((playlist: ProviderCollection): PlaylistEntry => ({
+            const playlists = (canAddOnlineSong ? songPlaylists : []).map((playlist: ProviderCollection): PlaylistEntry => ({
                 id: String(playlist.id),
                 name: playlist.name,
                 description: typeof playlist.trackCount === 'number' && Number.isFinite(playlist.trackCount) && playlist.trackCount >= 0
                     ? `${playlist.trackCount} ${t('playlist.tracks')}` : undefined,
                 coverUrl: playlist.coverUrl,
             }));
-            if (!canLike) return playlists;
-            return [likedRow(targetSongs.length > 0 && targetSongs.every(song => omni.isSongLiked(song))), ...playlists];
+            if (!canLike) return [...foliaRows, ...playlists];
+            return [likedRow(targetSongs.length > 0 && targetSongs.every(song => omni.isSongLiked(song))), ...foliaRows, ...playlists];
         }
 
         if (isNavidrome) {
@@ -197,7 +201,7 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
         }
 
         return [];
-    }, [canLike, isLocal, isOnline, isNavidrome, localPlaylists, navidromePlaylists, songPlaylists, starredNavidromeSongIds, t, targetSongs]);
+    }, [canAddOnlineSong, canLike, isLocal, isOnline, isNavidrome, localPlaylists, navidromePlaylists, songPlaylists, starredNavidromeSongIds, t, targetSongs]);
 
     // 对话框顶上的「要放进去的歌」：一首写歌名与歌手 · 来源，一组写首数、前几首的名字与来源，封面最多叠三张。
     const subject = useMemo<PlaylistSelectionSubject | undefined>(() => {
@@ -218,9 +222,7 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
         };
     }, [currentSong, isLocal, isNavidrome, onlineProviderLabel, t, targetSongs]);
 
-    const disabledReason = shown.isOnline && !shown.canAddOnlineSong && !shown.canLike
-        ? t('status.providerPlaylistMutationUnavailable', { provider: shown.onlineProviderLabel })
-        : (!shown.canAdd ? t('localMusic.noPlaylistsFound') : undefined);
+    const disabledReason = !shown.canAdd ? t('localMusic.noPlaylistsFound') : undefined;
 
     // A picker asked for a song that has nowhere to go, or whose playlists went under it (the
     // account signed out): closing beats leaving a picker up that cannot pick.
@@ -269,6 +271,10 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
                     const isLikedRow = String(playlistId) === LIKED_ENTRY_ID;
                     try {
                         if (!currentSong) throw new Error('Selected playlist is unavailable');
+                        if ((isLocal || isOnline) && String(playlistId).startsWith(FOLIA_ROW_PREFIX)) {
+                            await onAddSongsToLocalPlaylist(String(playlistId).slice(FOLIA_ROW_PREFIX.length), targetSongs);
+                            return;
+                        }
                         if (isLocal) {
                             await onAddSongsToLocalPlaylist(String(playlistId), targetSongs);
                             return;
@@ -302,16 +308,11 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
                         reportFailure(error, isLikedRow ? t('status.likeFailed') : undefined);
                     }
                 }}
-                onCreateNamed={(isLocal || isNavidrome || canCreateOnline) ? async (name) => {
+                onCreateNamed={(isLocal || isOnline || isNavidrome) ? async (name) => {
                     if (!currentSong) return;
                     try {
-                        if (isLocal) {
+                        if (isLocal || isOnline) {
                             await onCreateLocalPlaylistWithSongs(name, targetSongs);
-                            return;
-                        }
-
-                        if (isOnline) {
-                            await onCreateOnlinePlaylistWithSongs(name, targetSongs);
                             return;
                         }
 
@@ -323,7 +324,17 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
                         reportFailure(error);
                     }
                 } : undefined}
-                createLabel={t(isNavidrome ? 'navidrome.createPlaylist' : 'localMusic.createPlaylist')}
+                createLabel={t(isNavidrome ? 'navidrome.createPlaylist' : 'playlist.createFoliaPlaylist')}
+                alternateCreate={canCreateOnline ? {
+                    label: t('playlist.createProviderPlaylist', { provider: onlineProviderLabel }),
+                    onCreateNamed: async (name) => {
+                        try {
+                            await onCreateOnlinePlaylistWithSongs(name, targetSongs);
+                        } catch (error) {
+                            reportFailure(error);
+                        }
+                    },
+                } : undefined}
             />
         </div>
     );

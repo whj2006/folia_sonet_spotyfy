@@ -1445,7 +1445,7 @@ export default {
             },
             "grid-export-playlist": {
                 "title": "Export this playlist",
-                "description": "Save this local playlist as an m3u8 file"
+                "description": "Export a Folia playlist as JSON or M3U8"
             },
             "grid-edit-entity": {
                 "title": "Edit this album or artist",
@@ -3086,6 +3086,9 @@ export default {
         "vipOnly": "VIP Only"
     },
     "playlist": {
+        "foliaPlaylists": "Folia playlists",
+        "createFoliaPlaylist": "New Folia playlist",
+        "createProviderPlaylist": "New playlist on {{provider}}",
         "play": "Play",
         "viewTracks": "View tracks",
         "locatePlaying": "Locate the playing song on this page",

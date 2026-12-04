@@ -1,5 +1,7 @@
-import { LocalPlaylist, LocalSong } from '../types';
+import { LocalPlaylist, LocalSong, SongResult } from '../types';
 import { getFromCache, getLocalSongs, saveToCache } from './db';
+import { appendFoliaTracks } from './foliaPlaylistTracks';
+import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
 
 const LOCAL_PLAYLISTS_CACHE_KEY = 'local_playlists';
 const FAVORITE_PLAYLIST_NAME = 'Liked Songs';
@@ -216,6 +218,8 @@ const normalizePlaylist = (playlist: LegacyLocalPlaylist): LocalPlaylist => ({
         ? playlist.name
         : (playlist.isFavorite ? FAVORITE_PLAYLIST_NAME : UNNAMED_PLAYLIST_NAME),
     songIds: resolvePlaylistSongIds(playlist),
+    ...(Array.isArray(playlist.remoteTracks) ? { remoteTracks: playlist.remoteTracks } : {}),
+    ...(Array.isArray(playlist.trackOrder) ? { trackOrder: playlist.trackOrder } : {}),
     createdAt: typeof playlist.createdAt === 'number' ? playlist.createdAt : Date.now(),
     updatedAt: typeof playlist.updatedAt === 'number' ? playlist.updatedAt : Date.now(),
     isFavorite: Boolean(playlist.isFavorite),
@@ -243,13 +247,13 @@ const playlistNeedsNormalization = (playlist: LegacyLocalPlaylist): boolean => {
 };
 
 const persistPlaylists = async (playlists: LocalPlaylist[]) => {
-    await saveToCache(LOCAL_PLAYLISTS_CACHE_KEY, playlists.map(normalizePlaylist));
+    await saveToCache(LOCAL_PLAYLISTS_CACHE_KEY, playlists.map(normalizePlaylist), { required: true });
 };
 
-export const getLocalPlaylists = async (): Promise<LocalPlaylist[]> => {
-    const cached = await getFromCache<LegacyLocalPlaylist[]>(LOCAL_PLAYLISTS_CACHE_KEY);
+const readLocalPlaylists = async (): Promise<LocalPlaylist[]> => {
+    const cached = await getFromCache<LegacyLocalPlaylist[]>(LOCAL_PLAYLISTS_CACHE_KEY, { required: true });
     const cachedPlaylists = Array.isArray(cached) ? cached : [];
-    const localSongs = await getLocalSongs();
+    const localSongs = await getLocalSongs({ required: true });
     const validSongById = new Map(localSongs.map(song => [song.id, song]));
     const duplicateCanonicalSongIds = buildDuplicateImportCanonicalSongIds(localSongs);
     let shouldPersist = cachedPlaylists.some(playlistNeedsNormalization);
@@ -257,9 +261,18 @@ export const getLocalPlaylists = async (): Promise<LocalPlaylist[]> => {
         const repaired = repairPlaylistSongIds(playlist.songIds, validSongById, duplicateCanonicalSongIds);
         if (repaired.changed) {
             shouldPersist = true;
+            const remainingKeys = new Set(repaired.songIds.map(id => `local:${id}`));
             return {
                 ...playlist,
                 songIds: repaired.songIds,
+                ...(playlist.trackOrder ? {
+                    trackOrder: playlist.trackOrder.flatMap(key => {
+                        if (!key.startsWith('local:')) return [key];
+                        const id = key.slice('local:'.length);
+                        const currentKey = `local:${duplicateCanonicalSongIds.get(id) ?? id}`;
+                        return remainingKeys.has(currentKey) ? [currentKey] : [];
+                    }),
+                } : {}),
             };
         }
 
@@ -290,14 +303,33 @@ export const getLocalPlaylists = async (): Promise<LocalPlaylist[]> => {
     return playlists;
 };
 
-export const saveLocalPlaylists = async (playlists: LocalPlaylist[]): Promise<LocalPlaylist[]> => {
-    const normalized = playlists.map(normalizePlaylist);
-    await persistPlaylists(normalized);
-    return normalized;
+// Serialize reads that repair older data and mutations to the same cache entry.
+let playlistWrites: Promise<unknown> = Promise.resolve();
+const withPlaylists = <T>(operation: () => Promise<T>): Promise<T> => {
+    const pending = playlistWrites.then(operation);
+    playlistWrites = pending.catch(() => undefined);
+    return pending;
 };
 
-export const createLocalPlaylist = async (name: string, songs: LocalSong[] = []): Promise<LocalPlaylist> => {
-    const playlists = await getLocalPlaylists();
+export const getLocalPlaylists = (): Promise<LocalPlaylist[]> => withPlaylists(readLocalPlaylists);
+
+export const removeDeletedSongIdsFromPlaylists = (songIds: readonly string[]): Promise<void> => withPlaylists(async () => {
+    if (!songIds.length) return;
+    const removing = new Set(songIds);
+    const removedLocalKeys = new Set(songIds.map(id => `local:${id}`));
+    let changed = false;
+    const lists = (await readLocalPlaylists()).map(playlist => {
+        const remaining = playlist.songIds.filter(id => !removing.has(id));
+        const order = playlist.trackOrder?.filter(key => !removedLocalKeys.has(key));
+        if (remaining.length === playlist.songIds.length && order?.length === playlist.trackOrder?.length) return playlist;
+        changed = true;
+        return { ...playlist, songIds: remaining, trackOrder: order };
+    });
+    if (changed) await persistPlaylists(lists);
+});
+
+export const createLocalPlaylist = (name: string, songs: LocalSong[] = [], foliaSongs?: readonly SongResult[]): Promise<LocalPlaylist> => withPlaylists(async () => {
+    const playlists = await readLocalPlaylists();
     const now = Date.now();
     const playlist: LocalPlaylist = {
         id: createPlaylistId(),
@@ -307,15 +339,16 @@ export const createLocalPlaylist = async (name: string, songs: LocalSong[] = [])
         updatedAt: now,
     };
 
-    await persistPlaylists([...playlists, playlist]);
-    return playlist;
-};
+    const created = foliaSongs ? appendFoliaTracks(playlist, foliaSongs) : playlist;
+    await persistPlaylists([...playlists, created]);
+    return created;
+});
 
-export const updateLocalPlaylist = async (
+export const updateLocalPlaylist = (
     playlistId: string,
     updater: (playlist: LocalPlaylist) => LocalPlaylist
-): Promise<LocalPlaylist | null> => {
-    const playlists = await getLocalPlaylists();
+): Promise<LocalPlaylist | null> => withPlaylists(async () => {
+    const playlists = await readLocalPlaylists();
     let updatedPlaylist: LocalPlaylist | null = null;
 
     const nextPlaylists = playlists.map(playlist => {
@@ -336,17 +369,17 @@ export const updateLocalPlaylist = async (
 
     await persistPlaylists(nextPlaylists);
     return updatedPlaylist;
-};
+});
 
-export const deleteLocalPlaylist = async (playlistId: string): Promise<void> => {
-    const playlists = await getLocalPlaylists();
+export const deleteLocalPlaylist = (playlistId: string): Promise<void> => withPlaylists(async () => {
+    const playlists = await readLocalPlaylists();
     const target = playlists.find(playlist => playlist.id === playlistId);
     if (!target || target.isFavorite) {
         return;
     }
 
     await persistPlaylists(playlists.filter(playlist => playlist.id !== playlistId));
-};
+});
 
 export const canDeleteLocalPlaylist = (playlist: LocalPlaylist | null | undefined): boolean => {
     return Boolean(playlist && !playlist.isFavorite);
@@ -363,11 +396,17 @@ export const addSongsToLocalPlaylist = async (playlistId: string, songs: LocalSo
     addSongIdsToLocalPlaylist(playlistId, songs.map(song => song.id))
 );
 
+export const addFoliaSongsToPlaylist = (playlistId: string, songs: readonly SongResult[]): Promise<LocalPlaylist | null> => (
+    updateLocalPlaylist(playlistId, playlist => appendFoliaTracks(playlist, songs))
+);
+
 export const removeSongsFromLocalPlaylist = async (playlistId: string, songIds: string[]): Promise<LocalPlaylist | null> => {
     const removingIds = new Set(songIds);
     return updateLocalPlaylist(playlistId, playlist => ({
         ...playlist,
         songIds: playlist.songIds.filter(songId => !removingIds.has(songId)),
+        ...(playlist.remoteTracks ? { remoteTracks: playlist.remoteTracks.filter(song => !removingIds.has(getPlaybackSongKey(song))) } : {}),
+        ...(playlist.trackOrder ? { trackOrder: playlist.trackOrder.filter(key => !removingIds.has(key) && !(key.startsWith('local:') && removingIds.has(key.slice(6)))) } : {}),
     }));
 };
 

@@ -29,7 +29,7 @@ const BUILTIN_SOURCES: readonly BuiltinModSource[] = [
     {
         id: 'mod-market',
         name: '模组市场',
-        version: '1.0.1',
+        version: '1.0.2',
         author: '飛.',
         description: '把官方模组市场搬进 Folia：首页导航末尾多一个整页「模组市场」，打开就是官方站的全部模组，安装、更新都在应用里完成。直接读官方站公布的 catalog.json（带 ETag 与本地缓存，断网时退回上次的目录），按官方 / 社区 / Beta / 已安装过滤，一键安装会先核对 SHA-256 再交给宿主自己的安装器。',
         // 与 mod.json 一致：只要 filesystem.data（缓存 catalog 与下载的 zip）。

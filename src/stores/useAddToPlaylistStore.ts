@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import type { SongResult } from '../types';
-import { omni } from '../services/onlineMusic/omni';
-import { getPlaybackSourceRef } from '../utils/appPlaybackGuards';
+import { canSaveInFoliaPlaylist, getPlaybackSourceRef } from '../utils/appPlaybackGuards';
 
 // src/stores/useAddToPlaylistStore.ts
 // The "add the current song to a playlist" dialog: whether it is up, and whether it could do
@@ -52,12 +51,8 @@ export const openAddToPlaylist = () => useAddToPlaylistStore.getState().open();
 export const openAddSongsToPlaylist = (songs: SongResult[]) => useAddToPlaylistStore.getState().open(songs);
 
 /**
- * Whether a song's source can take it anywhere the picker offers: local and Navidrome songs always (a playlist can
- * be made on the spot), an online song when its platform edits playlists or takes likes ("Liked songs" is a row of
- * its own). The picker still checks that there is something to pick once it is up.
+ * Local and online songs can be saved to Folia. Navidrome still offers its own playlists.
  */
 export const canOpenPlaylistPickerFor = (song: SongResult): boolean => {
-    const source = getPlaybackSourceRef(song);
-    if (source.kind === 'local' || source.kind === 'navidrome') return true;
-    return source.kind === 'online' && (omni.canAddSongToPlaylist(song) || omni.canLikeSong(song));
+    return canSaveInFoliaPlaylist(song) || getPlaybackSourceRef(song).kind === 'navidrome';
 };

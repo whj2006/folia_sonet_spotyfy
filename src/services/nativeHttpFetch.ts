@@ -34,6 +34,7 @@ export type NativeHttpPlugin = {
         bodyText: string;
         bodyBase64: string;
         redirect: string;
+        omitCookies?: boolean;
         timeoutMs?: number;
         maxBytes?: number;
         responseMode?: 'auto' | 'text' | 'base64';
@@ -144,6 +145,7 @@ export const createNativeFetch = (
                 bodyText,
                 bodyBase64: '',
                 redirect: init?.redirect || request?.redirect || 'follow',
+                ...((init?.credentials ?? request?.credentials) === 'omit' ? { omitCookies: true } : {}),
                 timeoutMs,
                 maxBytes,
             });
