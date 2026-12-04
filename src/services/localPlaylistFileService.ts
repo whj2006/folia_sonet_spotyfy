@@ -1,5 +1,5 @@
 import type { LocalPlaylist, LocalSong, SongResult } from '../types';
-import type { JsonValue, OnlineProviderId } from '../types/onlineMusic';
+import type { JsonValue } from '../types/onlineMusic';
 import { createSafeObjectUrl } from '../utils/blobGuards';
 import { sanitizeDownloadFileName } from '../utils/downloadFileName';
 import { createLocalPlaylist } from './localPlaylistService';
@@ -253,7 +253,7 @@ const portableOnlineTrack = (value: unknown): SongResult | null => {
         album: { ...album, coverUrl: portableCover(recordOf(item.album)?.coverUrl) },
         durationMs: typeof item.durationMs === 'number' && Number.isFinite(item.durationMs) ? Math.max(0, item.durationMs) : 0,
         sourceRef: {
-            kind: 'online', providerId: ref.providerId as OnlineProviderId, mediaId: ref.mediaId,
+            kind: 'online', providerId: ref.providerId, mediaId: ref.mediaId,
             ...(typeof ref.variant === 'string' && /^[a-z0-9._-]{1,64}$/i.test(ref.variant) ? { variant: ref.variant } : {}),
             ...(data ? { providerData: data } : {}),
         },
@@ -320,7 +320,8 @@ export const importMixedFoliaPlaylist = async (text: string, localSongs: LocalSo
         const entry = recordOf(value);
         const local = recordOf(entry?.local);
         if (entry?.source === 'local' && local) {
-            const label = String(local.fileName ?? local.path ?? 'Local track').slice(0, 512);
+            const label = (typeof local.fileName === 'string' ? local.fileName
+                : typeof local.path === 'string' ? local.path : 'Local track').slice(0, 512);
             const known = matchLocal(local);
             if (known === 'ambiguous') ambiguousPaths.push(label);
             else if (!known) unmatchedPaths.push(label);

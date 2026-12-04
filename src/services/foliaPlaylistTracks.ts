@@ -5,7 +5,7 @@ import { withoutCredentials } from './onlineMusic/rawResponse';
 // Folia playlists store local references and public online snapshots under stable playback keys.
 export const onlinePlaylistSnapshot = (song: SongResult): SongResult | null => {
     const source = getPlaybackSourceRef(song);
-    if (source.kind !== 'online' || !source.providerId || !source.mediaId || !Array.isArray(song.artists) || !song.album) return null;
+    if (source.kind !== 'online' || !source.providerId || !source.mediaId || !Array.isArray(song.artists)) return null;
     const providerData = withoutCredentials(source.providerData, ['authorization', 'apiKey']);
     return {
         id: song.id,

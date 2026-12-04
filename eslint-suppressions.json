@@ -6873,9 +6873,6 @@
   "src/library/app/createLibraryHomePort.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/library/app/createLibraryMutationPort.ts": {
@@ -6889,7 +6886,7 @@
       "count": 2
     },
     "@typescript-eslint/require-await": {
-      "count": 5
+      "count": 4
     },
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
       "count": 1
@@ -9048,7 +9045,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 11
+      "count": 10
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1

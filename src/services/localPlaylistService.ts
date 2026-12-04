@@ -317,15 +317,14 @@ export const removeDeletedSongIdsFromPlaylists = (songIds: readonly string[]): P
     if (!songIds.length) return;
     const removing = new Set(songIds);
     const removedLocalKeys = new Set(songIds.map(id => `local:${id}`));
-    let changed = false;
-    const lists = (await readLocalPlaylists()).map(playlist => {
+    const before = await readLocalPlaylists();
+    const lists = before.map(playlist => {
         const remaining = playlist.songIds.filter(id => !removing.has(id));
         const order = playlist.trackOrder?.filter(key => !removedLocalKeys.has(key));
         if (remaining.length === playlist.songIds.length && order?.length === playlist.trackOrder?.length) return playlist;
-        changed = true;
         return { ...playlist, songIds: remaining, trackOrder: order };
     });
-    if (changed) await persistPlaylists(lists);
+    if (lists.some((playlist, index) => playlist !== before[index])) await persistPlaylists(lists);
 });
 
 export const createLocalPlaylist = (name: string, songs: LocalSong[] = [], foliaSongs?: readonly SongResult[]): Promise<LocalPlaylist> => withPlaylists(async () => {

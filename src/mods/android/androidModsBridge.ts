@@ -33,7 +33,7 @@ interface FoliaModsPluginShape {
     listMods(): Promise<ModsListPayload>;
     reloadMods(): Promise<{ mods?: ModRuntimeInfo[] }>;
     setModEnabled(options: { id: string; enabled: boolean }): Promise<{ ok?: boolean; error?: string; mods?: ModRuntimeInfo[] }>;
-    installModFromZip(options: { zipPath: string; market?: MarketZipExpectation }): Promise<{ ok?: boolean; id?: string; error?: string }>;
+    installModFromZip(options: { zipPath: string; market?: MarketZipExpectation }): Promise<(NativeZipAnswer & { result?: NativeZipAnswer }) | undefined>;
     installModFromZipFile(options: { name: string; base64: string }): Promise<{ ok?: boolean; id?: string; error?: string }>;
     deleteMod(options: { modId: string }): Promise<{ ok?: boolean; error?: string; mods?: ModRuntimeInfo[] }>;
     invokeModNetFetch(options: { modId: string; url: string; init?: Record<string, unknown> }): Promise<{ ok?: boolean; result?: unknown; error?: string }>;
@@ -51,6 +51,7 @@ interface FoliaModsPluginShape {
 }
 
 type MarketZipExpectation = { id: string; version: string; digest: string | null; channel: string };
+type NativeZipAnswer = { ok?: boolean; id?: string; error?: string };
 
 const FoliaMods = registerPlugin<FoliaModsPluginShape>('FoliaMods');
 
@@ -224,8 +225,7 @@ export const createAndroidModsBridge = () => {
     const installZip = (zipPath: string, market?: MarketZipExpectation) => guarded<{ ok: boolean; id?: string; error?: string }>(
         async () => {
             // install-zip replies with { ok, id } directly on older hosts.
-            const envelope = await FoliaMods.installModFromZip({ zipPath, ...(market ? { market } : {}) });
-            const result = envelope as typeof envelope & { result?: typeof envelope };
+            const result = await FoliaMods.installModFromZip({ zipPath, ...(market ? { market } : {}) });
             const answer = result?.result ?? result;
             return { ok: answer?.ok === true, id: answer?.id, error: answer?.error ?? result?.error };
         },
