@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LocalPlaylist, LocalSong } from '@/types';
+import type { NavidromeSong } from '@/types/navidrome';
 import { createLocalPlaylist } from '@/services/localPlaylistService';
 import { saveFileWithSystemPicker } from '@/platform/nativeFileSave';
 import {
@@ -174,7 +175,43 @@ it('round trips a QQ track with separate public and playback IDs and strips port
     expect(createLocalPlaylist).toHaveBeenLastCalledWith('My songs', [], [
         expect.objectContaining({ id: 123, sourceRef: { kind: 'online', providerId: 'qq', mediaId: 'QQMID', providerData: { songId: 123 } } }),
         expect.objectContaining({ sourceRef: { kind: 'local', mediaId: local.id } }),
-    ]);
+    ], undefined);
+});
+
+it('round trips a Navidrome entry and its collection origin without credentials or imported trust', async () => {
+    const accountScope = 'a'.repeat(64);
+    const navi: NavidromeSong = {
+        id: 'song-a', name: 'Private music', artists: [], durationMs: 200000,
+        album: { id: 'album', name: 'Album', coverUrl: 'https://music.example.org/?token=cover-secret' },
+        isNavidrome: true,
+        sourceRef: { kind: 'navidrome', mediaId: 'song-a' },
+        navidromeData: {
+            id: 'song-a', coverArtId: 'al-art', serverScope: accountScope, streamUrl: 'https://music.example.org/?token=stream-secret',
+            artistId: 'artist', albumId: 'album', path: '/private/music', suffix: 'flac',
+        },
+    };
+    const playlist: LocalPlaylist = {
+        id: 'list', name: 'Mixed', songIds: [], createdAt: 1, updatedAt: 2, remoteTracks: [navi],
+        origin: {
+            sourceId: 'navidrome', collectionId: 'saved', collectionType: 'playlist', name: 'Saved',
+            savedAt: 2, confirmedAt: 3, accountScope, collectionData: { token: 'origin-secret' },
+            trackKeys: ['navidrome:song-a'],
+        },
+    };
+    const serialized = serializeMixedFoliaPlaylist(playlist, []);
+    expect(serialized).not.toMatch(/secret|confirmedAt|\/private\/music|music\.example\.org/);
+    const file = new File([serialized], 'mixed.folia-playlist.json');
+    const result = await importLocalPlaylistFile(file, []);
+    expect(result.onlineCount).toBe(1);
+    expect(createLocalPlaylist).toHaveBeenLastCalledWith('Mixed', [], [
+        expect.objectContaining({
+            sourceRef: { kind: 'navidrome', mediaId: 'song-a' },
+            navidromeData: expect.objectContaining({ id: 'song-a', streamUrl: '', coverArtId: 'al-art', serverScope: accountScope }),
+        }),
+    ], {
+        sourceId: 'navidrome', collectionId: 'saved', collectionType: 'playlist', name: 'Saved',
+        savedAt: 2, fromFile: true, accountScope, trackKeys: ['navidrome:song-a'],
+    });
 });
 
 it('uses the Android file picker and preserves cancellation', async () => {

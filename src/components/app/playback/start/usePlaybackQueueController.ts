@@ -504,7 +504,11 @@ export function usePlaybackQueueController({
             const candidate = queue[index];
             if (!candidate) return -1;
             // 本地 / Navidrome 不走网络，没什么可提前问的。
-            if (isLocalPlaybackSong(candidate) || isNavidromePlaybackSong(candidate)) return index;
+            if (isLocalPlaybackSong(candidate)) return index;
+            if (isNavidromePlaybackSong(candidate)) {
+                if (isQueueSongPlayable(candidate)) return index;
+                continue;
+            }
             // 元数据已经写明不可用的，直接算过。
             if (isSongUnavailable(candidate)) continue;
             if (!omni.canPlaySong(candidate)) continue;

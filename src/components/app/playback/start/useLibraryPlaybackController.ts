@@ -37,7 +37,7 @@ import { getProviderSongMetadata } from '../../../../services/onlineMusic/songMe
 import { getSongResourceCacheKey } from '../../../../services/onlineMusic/resourceKeys';
 import { getSongCacheWithLegacyMigration } from '../../../../services/onlineMusic/resourceCache';
 import { getProviderCacheKey } from '../../../../services/onlineMusic/providerStorage';
-import { getNavidromeConfig, navidromeApi } from '../../../../services/navidromeService';
+import { getNavidromeConfig, isNavidromeTrackOnAccount, navidromeApi } from '../../../../services/navidromeService';
 import { notifyPlaybackFailed, untransformedLyrics } from '../../../../services/hostExtensionHooks';
 import { lyricsBeforeRules } from '../../../../utils/lyrics/lyricLineRules';
 import { wholeQueueWritesSoFar } from '../../../../services/wholeQueueWrites';
@@ -890,8 +890,8 @@ export function useLibraryPlaybackController({
 
         const shouldNavigateToPlayer = options.shouldNavigateToPlayer ?? true;
         const config = getNavidromeConfig();
-        if (!config) {
-            setStatusMsg({ type: 'error', text: 'Navidrome not configured' });
+        if (!config || !isNavidromeTrackOnAccount(navidromeSong, config)) {
+            setStatusMsg({ type: 'error', text: t('playlist.foliaNavidromeAccount') });
             notifyPlaybackFailed({ song: navidromeSong, reason: null, phase: 'play', willAutoSkip: false });
             stillWanted.abandon();
             return;
@@ -1060,14 +1060,18 @@ export function useLibraryPlaybackController({
             }
 
             if (!coverUrl) {
-                coverUrl = getProviderSongMetadata(navidromeSong).coverUrl || navidromeApi.getCoverArtUrl(config, navidromeId, 600);
+                coverUrl = getProviderSongMetadata(navidromeSong).coverUrl
+                    || navidromeApi.getCoverArtUrl(config, navidromeSong.navidromeData.coverArtId ?? navidromeId, 600);
             }
 
             // The HiFi route also takes the file's format from the server's record: its signal path shows it.
             await (onHifi ? audio.takeServerGainAndFormat() : audio.takeServerGain());
             if (givesUp()) return;
 
-            const unifiedSong = buildUnifiedNavidromeSong(navidromeSong, {
+            const unifiedSong = buildUnifiedNavidromeSong({
+                ...navidromeSong,
+                navidromeData: { ...navidromeSong.navidromeData, streamUrl: audio.streamUrl },
+            }, {
                 coverUrl,
                 useOnlineMetadata: matchData?.useOnlineMetadata,
                 matchedArtists: matchData?.matchedArtists,

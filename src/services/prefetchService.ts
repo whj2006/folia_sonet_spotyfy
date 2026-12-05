@@ -24,7 +24,7 @@ import { getProviderSongMetadata } from './onlineMusic/songMetadata';
 import { ensureTrackProfile, setAnalysisScope } from './automix/profileService';
 import { queueSongAssetPrecompute } from './analysis/songAssetPrecompute';
 import { loadBalanceRecord } from './volumeBalance/balanceRecords';
-import { getNavidromeConfig, navidromeApi } from './navidromeService';
+import { getNavidromeConfig, isNavidromeTrackOnAccount, navidromeApi } from './navidromeService';
 import { onPlaybackRepresentationRegistered } from './playbackRecovery/representationRegistry';
 import { modeNeedsBeatGrid } from './automix/transitionStrategy';
 import { useLyricSettingsStore } from '../stores/useLyricSettingsStore';
@@ -114,7 +114,7 @@ const analyseForAutomix = (song: SongResult, audioUrl: string | null | undefined
 const libraryAudioUrl = (song: SongResult): string | null => {
     const carrier = resolveNavidromePlaybackCarrier(song);
     const config = carrier ? getNavidromeConfig() : null;
-    if (!carrier || !config) return null;
+    if (!carrier || !config || !isNavidromeTrackOnAccount(carrier, config)) return null;
     try {
         return navidromeApi.getStreamUrl(config, carrier.navidromeData.id);
     } catch {

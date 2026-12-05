@@ -83,6 +83,8 @@ export type LibraryActionId =
     | 'resync-folder'
     | 'resync-all-folders'
     | 'export-playlist'
+    | 'save-to-folia'
+    | 'refresh-folia-origin'
     | 'edit-entity'
     | 'set-cover'
     | 'organize-song-info'

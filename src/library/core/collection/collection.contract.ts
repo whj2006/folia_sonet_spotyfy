@@ -56,6 +56,7 @@ export interface LocalGridViewCollectionDescriptor extends BaseGridViewCollectio
     songIds: string[];
     remoteTracks?: SongResult[];
     trackOrder?: string[];
+    canRefreshFromOrigin?: boolean;
     entityId?: string;
     playlistId?: string;
     isVirtual?: boolean;

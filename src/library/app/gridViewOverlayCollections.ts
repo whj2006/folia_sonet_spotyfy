@@ -72,6 +72,7 @@ export const resolveLiveLocalCollection = (
         songIds,
         remoteTracks: playlist.remoteTracks,
         trackOrder: playlist.trackOrder,
+        canRefreshFromOrigin: Boolean(playlist.origin),
         trackCount: songIds.length + (playlist.remoteTracks?.length ?? 0),
         isVirtual: playlist.isFavorite,
     };

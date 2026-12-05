@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { LineRenderHints } from './utils/lyrics/renderHints';
 import type { LyricProviderSource } from './utils/lyrics/lyricSources';
 import type { MediaId, OnlineProviderId, PlaybackSourceRef, ProviderCatalogRef } from './types/onlineMusic';
+import type { FoliaPlaylistOrigin } from './types/foliaPlaylist';
 
 export interface LyricRuby {
   text: string;
@@ -1726,9 +1727,10 @@ export interface LocalPlaylist {
   id: string;
   name: string;
   songIds: string[];
-  /** Source-aware online entries and the combined order. Legacy lists only use songIds. */
+  /** Source-aware online and Navidrome entries. Legacy lists only use songIds. */
   remoteTracks?: SongResult[];
   trackOrder?: string[];
+  origin?: FoliaPlaylistOrigin;
   createdAt: number;
   updatedAt: number;
   isFavorite?: boolean;

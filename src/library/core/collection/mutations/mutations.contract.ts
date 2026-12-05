@@ -62,6 +62,8 @@ export type CollectionMutationCapabilities = {
     resyncFolder: LibraryCapability;
     resyncAllFolders: LibraryCapability;
     exportPlaylist: LibraryCapability;
+    saveToFolia: LibraryCapability;
+    refreshFoliaOrigin: LibraryCapability;
     addToPlaylist: LibraryCapability;
     createPlaylist: LibraryCapability;
     editEntity: LibraryCapability;
@@ -141,6 +143,8 @@ export interface CollectionMutationController {
     resyncFolder(): Promise<LibraryMutationResult>;
     resyncAllFolders(): Promise<LibraryMutationResult>;
     exportPlaylist(): Promise<LibraryMutationResult>;
+    saveToFolia(): Promise<LibraryMutationResult>;
+    refreshFoliaOrigin(): Promise<LibraryMutationResult>;
     /** tracks 由 renderer 给（网格给的是可播放曲目）。 */
     addToPlaylist(playlistId: string | number, tracks: SongResult[]): Promise<LibraryMutationResult>;
     createPlaylist(name: string, tracks: SongResult[]): Promise<LibraryMutationResult>;

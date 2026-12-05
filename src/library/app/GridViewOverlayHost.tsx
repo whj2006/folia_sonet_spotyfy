@@ -21,6 +21,7 @@ import {
 import { createLibraryPlaybackPort } from './createLibraryPlaybackPort';
 import { getOnlineProviderIdForSong } from '../../utils/appPlaybackGuards';
 import { createLibraryMutationPort } from './createLibraryMutationPort';
+import { useFoliaOriginConfirmation } from './useFoliaOriginConfirmation';
 import { useCollectionResource } from '../core/collection/resource/useCollectionResource';
 import { useCollectionMutations } from '../core/collection/mutations/useCollectionMutations';
 import { useArtistResource } from '../core/artist/useArtistResource';
@@ -570,6 +571,7 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
 
     // 来源动作（本地曲库、Navidrome、对话框、账户刷新）集中在变更端口里，只交给变更控制器；
     // suite 不直接拿端口，所有变更都经控制器（能力判定、进行中标记与重复提交保护在那里）。
+    const { confirmPlaylistOrigin, originDialog } = useFoliaOriginConfirmation(isDaylight);
     const mutationPort = useMemo(() => createLibraryMutationPort({
         surface: surfaceProps,
         t,
@@ -578,10 +580,11 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
             editCover: setCoverEditingCollection,
             organizeFolder: setOrganizingFolder,
             matchSong: setMatchingSongId,
+            confirmPlaylistOrigin,
         },
         navidromePlaylists: navidromePlaylistItems,
         refreshNavidromePlaylists,
-    }), [surfaceProps, t, navidromePlaylistItems, refreshNavidromePlaylists]);
+    }), [surfaceProps, t, navidromePlaylistItems, refreshNavidromePlaylists, confirmPlaylistOrigin]);
     // 变更动作控制器：宿主按集合会话创建与释放，自己不订阅快照（不会因进行中的状态重渲染首页）。
     // 交给集合 surface：网格与 TUI 都订阅它（换 suite 不重建，订阅状态、进行中的删除都留在这里）。
     const collectionMutations = useCollectionMutations({
@@ -788,6 +791,7 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
                     }}
                 />
             )}
+            {originDialog}
         </>
     );
 };

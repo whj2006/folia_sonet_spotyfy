@@ -4,13 +4,12 @@ import { getCachedCoverUrl, loadCachedOrFetchCover } from '../../../../services/
 import { getLocalSongs } from '../../../../services/db';
 import { applyLocalLibraryEntityDisplay, buildUnifiedLocalSong } from '../../../../services/playbackAdapters';
 import { getLocalLibraryCatalogSnapshot } from '../../../../services/localLibraryEntityRepository';
-import { getNavidromeConfig } from '../../../../services/navidromeService';
+import { getNavidromeConfig, isNavidromeTrackOnAccount } from '../../../../services/navidromeService';
 import { applyOnlineAudioSourceMetadata } from '../../../../services/onlinePlayback';
 import { notifyPlaybackFailed } from '../../../../services/hostExtensionHooks';
 import { wholeQueueWritesSoFar } from '../../../../services/wholeQueueWrites';
 import type { ThemeCacheSongKey } from '../../../../services/themeCache';
 import type { LyricData, LocalSong, SongResult, StatusMessage } from '../../../../types';
-import type { NavidromeSong } from '../../../../types/navidrome';
 import { hydrateNavidromeLyricPayload, resolvePreferredNavidromeLyrics } from '../../../../utils/appNavidromeLyrics';
 import { hasRenderableLyrics } from '../../../../utils/appPlaybackHelpers';
 import {
@@ -21,6 +20,7 @@ import {
     isSamePlaybackSong,
     replacePlaybackSongInQueue,
     replacePlaybackSongWhereQueued,
+    resolveNavidromePlaybackCarrier,
 } from '../../../../utils/appPlaybackGuards';
 import { getLocalCoverAssetUrl } from '../../../../services/localCoverAssetUrl';
 import { isPureMusicLyricText } from '../../../../utils/lyrics/pureMusic';
@@ -201,11 +201,11 @@ const restoreSourceForSong = async (
     setCachedCoverUrl(rememberedCoverUrl);
 
     if (isNavidromePlaybackSong(song)) {
-        const navidromeSongToRestore = (song as unknown as SongResult & { navidromeData?: NavidromeSong }).navidromeData;
+        const navidromeSongToRestore = resolveNavidromePlaybackCarrier(song);
         const config = getNavidromeConfig();
         const navidromeId = navidromeSongToRestore?.navidromeData?.id;
 
-        if (!navidromeSongToRestore || !config || !navidromeId) {
+        if (!navidromeSongToRestore || !config || !navidromeId || !isNavidromeTrackOnAccount(navidromeSongToRestore, config)) {
             console.warn('[restorePlaybackSourceForSong] Navidrome song could not be restored');
             return 'failed';
         }

@@ -1,7 +1,7 @@
 import { useWindowButtonsAtTopLeft } from '../../../../hooks/useWindowButtonsAtTopLeft';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, useMotionValue, animate, AnimatePresence, useDragControls, useIsPresent } from 'framer-motion';
-import { ChevronLeft, Crosshair, Disc, Download, ImagePlus, Play, Plus, Shuffle, Loader2, Heart, ListPlus, NotebookPen, Pencil, RefreshCw, Trash2, Star, Tags } from 'lucide-react';
+import { ChevronLeft, Crosshair, Disc, ImagePlus, Play, Plus, Shuffle, Loader2, Heart, ListPlus, NotebookPen, Pencil, RefreshCw, Trash2, Star, Tags } from 'lucide-react';
 import GridPanelToggleIndicator from '../shared/GridPanelToggleIndicator';
 import { useTranslation } from 'react-i18next';
 import { SongResult, type LocalSong, type StatusMessage, Theme, type UnifiedSong } from '../../../../types';
@@ -15,6 +15,7 @@ import { onlineFailureOf, type OnlineFailure } from '../../../../services/online
 import { onlineFailureMessage } from '../../../../services/onlineMusic/failure/onlineFailureTexts';
 import { getPlaybackSongKey } from '../../../../utils/appPlaybackGuards';
 import { GridLocateButton } from '../../../../components/app/playing-song-locator/GridLocateButton';
+import { GridFoliaPlaylistActions } from './GridFoliaPlaylistActions';
 import { usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { usePlayingSongLocatorStore } from '../../../../stores/usePlayingSongLocatorStore';
 import { answerLocateRequest, locatePlayingSongOnPage } from '../../../../components/app/playing-song-locator/playingSongLocator';
@@ -629,7 +630,6 @@ export const GridView: React.FC<GridViewProps> = ({
 
     const handleResyncLocalFolder = useCallback(() => void mutations?.resyncFolder(), [mutations]);
     const handleResyncAllLocalFolders = useCallback(() => void mutations?.resyncAllFolders(), [mutations]);
-    const handleExportLocalPlaylist = useCallback(() => void mutations?.exportPlaylist(), [mutations]);
     const handleOrganizeSongInfo = useCallback(() => void mutations?.organizeSongInfo(), [mutations]);
     const handleEditEntity = useCallback(() => void mutations?.editEntity(), [mutations]);
     const handleSetCover = useCallback(() => void mutations?.setCover(), [mutations]);
@@ -2141,16 +2141,7 @@ export const GridView: React.FC<GridViewProps> = ({
                                             : (isEditMode ? t('localMusic.finishEditing') : t('localMusic.editPlaylist'))}
                                     </button>
                                 )}
-                                {mutationCapabilities.exportPlaylist.supported && (
-                                    <button
-                                        onClick={handleExportLocalPlaylist}
-                                        disabled={isSourceActionPending}
-                                        className="w-full py-2.5 rounded-full text-xs font-semibold bg-zinc-800/10 dark:bg-zinc-100/10 hover:bg-zinc-900 hover:text-zinc-100 dark:hover:bg-zinc-100 dark:hover:text-zinc-900 transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
-                                    >
-                                        {isSourceActionPending ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-                                        {t('localMusic.exportPlaylist')}
-                                    </button>
-                                )}
+                                <GridFoliaPlaylistActions mutations={mutations} snapshot={mutationSnapshot} />
                                 {mutationCapabilities.editEntity.supported && (
                                     <button
                                         onClick={handleEditEntity}

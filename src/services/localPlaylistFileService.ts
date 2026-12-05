@@ -1,10 +1,12 @@
 import type { LocalPlaylist, LocalSong, SongResult } from '../types';
 import type { JsonValue } from '../types/onlineMusic';
+import type { FoliaPlaylistOrigin } from '../types/foliaPlaylist';
+import type { NavidromeSong } from '../types/navidrome';
 import { createSafeObjectUrl } from '../utils/blobGuards';
 import { sanitizeDownloadFileName } from '../utils/downloadFileName';
 import { createLocalPlaylist } from './localPlaylistService';
 import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
-import { onlinePlaylistSnapshot } from './foliaPlaylistTracks';
+import { navidromePlaylistSnapshot, onlinePlaylistSnapshot } from './foliaPlaylistTracks';
 import { saveFileWithSystemPicker } from '../platform/nativeFileSave';
 
 // src/services/localPlaylistFileService.ts
@@ -237,6 +239,53 @@ const catalogLabel = (value: unknown): { id: string | number; name: string } | n
     return { id: typeof item.id === 'string' ? item.id.slice(0, 512) : item.id, name: item.name.slice(0, 512) };
 };
 
+const portableId = (value: unknown): string | undefined => {
+    const id = typeof value === 'string' ? value : Number.isSafeInteger(value) ? String(value) : '';
+    return /^[a-z\d][a-z\d._:+~-]{0,511}$/i.test(id) ? id : undefined;
+};
+
+const portableAccountScope = (value: unknown): string | undefined => (
+    typeof value === 'string' && /^[a-f\d]{64}$/.test(value) ? value : undefined
+);
+
+const portableOrigin = (value: unknown): FoliaPlaylistOrigin | undefined => {
+    const origin = recordOf(value);
+    if (!origin || typeof origin.sourceId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(origin.sourceId)) return undefined;
+    const collectionId = portableId(origin.collectionId);
+    const collectionType = origin.collectionType ?? 'playlist';
+    if (!collectionId || (collectionType !== 'playlist' && collectionType !== 'album')) return undefined;
+    const accountScope = portableAccountScope(origin.accountScope);
+    return {
+        sourceId: origin.sourceId, collectionId, collectionType,
+        name: typeof origin.name === 'string' ? origin.name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 240) : '',
+        savedAt: typeof origin.savedAt === 'number' && Number.isFinite(origin.savedAt) ? origin.savedAt : 0,
+        ...(accountScope ? { accountScope } : {}),
+    };
+};
+
+const portableNavidromeTrack = (song: unknown, data: unknown): NavidromeSong | null => {
+    const item = recordOf(song);
+    const navi = recordOf(data);
+    const id = portableId(navi?.id);
+    if (!item || typeof item.name !== 'string' || !navi || !id) return null;
+    const album = catalogLabel(item.album) ?? { id: '', name: '' };
+    const artists = Array.isArray(item.artists) ? item.artists.slice(0, 50).flatMap(artist => catalogLabel(artist) ?? []) : [];
+    return {
+        id, name: item.name.slice(0, 512), artists, album, isNavidrome: true,
+        durationMs: typeof item.durationMs === 'number' && Number.isFinite(item.durationMs) ? Math.max(0, item.durationMs) : 0,
+        sourceRef: { kind: 'navidrome', mediaId: id },
+        navidromeData: {
+            id, streamUrl: '', path: '',
+            coverArtId: portableId(navi.coverArtId),
+            serverScope: portableAccountScope(navi.serverScope),
+            albumId: portableId(navi.albumId) ?? '',
+            artistId: portableId(navi.artistId) ?? '',
+            suffix: typeof navi.suffix === 'string' && /^[a-z\d]{1,12}$/i.test(navi.suffix) ? navi.suffix : '',
+            bitRate: typeof navi.bitRate === 'number' && Number.isFinite(navi.bitRate) ? navi.bitRate : undefined,
+        },
+    };
+};
+
 const portableOnlineTrack = (value: unknown): SongResult | null => {
     const item = recordOf(value);
     const ref = recordOf(item?.sourceRef);
@@ -246,7 +295,7 @@ const portableOnlineTrack = (value: unknown): SongResult | null => {
     const album = catalogLabel(item.album) ?? { id: '', name: '' };
     const artists = Array.isArray(item.artists) ? item.artists.slice(0, 50).flatMap(artist => catalogLabel(artist) ?? []) : [];
     const data = recordOf(cleanPortableData(ref.providerData)) as Record<string, JsonValue> | null;
-    // Some sources expose both a public numeric id and a playback id (for example QQ's MID).
+    // Some sources expose a public numeric ID separately from the playback ID.
     if (String(item.id) !== ref.mediaId && !Object.values(data ?? {}).some(field => field === item.id || field === String(item.id))) return null;
     return {
         id: item.id, name: item.name.slice(0, 512), artists,
@@ -315,6 +364,7 @@ export const importMixedFoliaPlaylist = async (text: string, localSongs: LocalSo
     const ambiguousPaths: string[] = [];
     const matchedSongIds = new Set<string>();
     const tracks = new Map<string, SongResult>();
+    const originTrackKeys = new Set<string>();
     const matchLocal = createPortableLocalMatcher(localSongs);
     for (const value of list.entries) {
         const entry = recordOf(value);
@@ -332,11 +382,22 @@ export const importMixedFoliaPlaylist = async (text: string, localSongs: LocalSo
             }
             continue;
         }
-        const track = entry?.source === 'online' ? portableOnlineTrack(entry.song) : null;
-        if (track) tracks.set(getPlaybackSongKey(track), track);
+        const track = entry?.source === 'online' ? portableOnlineTrack(entry.song)
+            : entry?.source === 'navidrome' ? portableNavidromeTrack(entry.song, entry.navidrome) : null;
+        if (track) {
+            const key = getPlaybackSongKey(track);
+            tracks.set(key, track);
+            if (entry?.fromOrigin === true) originTrackKeys.add(key);
+        }
         else unmatchedPaths.push('Unsupported playlist entry');
     }
-    const playlist = tracks.size ? await createLocalPlaylist(list.name.trim().slice(0, 240) || 'Imported Playlist', [], [...tracks.values()]) : null;
+    const origin = portableOrigin(list.origin);
+    const playlist = tracks.size || origin
+        ? await createLocalPlaylist(
+            list.name.trim().slice(0, 240) || 'Imported Playlist', [], [...tracks.values()],
+            origin ? { ...origin, fromFile: true, trackKeys: [...originTrackKeys] } : undefined,
+        )
+        : null;
     return { playlist, matchedSongIds: [...matchedSongIds], onlineCount: tracks.size - matchedSongIds.size, unmatchedPaths, ambiguousPaths };
 };
 
@@ -383,22 +444,42 @@ export const serializeMixedFoliaPlaylist = (playlist: LocalPlaylist, localSongs:
         });
     }
     for (const song of playlist.remoteTracks ?? []) {
+        const navi = navidromePlaylistSnapshot(song);
+        if (navi) {
+            const portable = portableNavidromeTrack(navi, navi.navidromeData);
+            if (!portable) throw new Error('A Navidrome track cannot be represented in a portable Folia playlist');
+            const { id, coverArtId, serverScope, albumId, artistId, suffix, bitRate } = portable.navidromeData;
+            entries.set(getPlaybackSongKey(song), {
+                source: 'navidrome', addedAt: playlist.updatedAt,
+                song: { name: portable.name, artists: portable.artists, album: portable.album, durationMs: portable.durationMs },
+                navidrome: { id, coverArtId, serverScope, albumId, artistId, suffix, bitRate },
+            });
+            continue;
+        }
         const portable = portableOnlineTrack(onlinePlaylistSnapshot(song));
         if (!portable) throw new Error('An online track cannot be represented in a portable Folia playlist');
         entries.set(getPlaybackSongKey(song), { source: 'online', addedAt: playlist.updatedAt, song: portable });
     }
     const order = new Set([...(playlist.trackOrder ?? []), ...entries.keys()]);
+    const origin = portableOrigin(playlist.origin);
+    const originTrackKeys = new Set(origin ? playlist.origin?.trackKeys : []);
     if (entries.size > MAX_FOLIA_PLAYLIST_TRACKS) throw new Error('Folia playlist exceeds the supported track count');
     const text = JSON.stringify({
         format: 'folia-playlist', version: 1, exportedAt: Date.now(),
-        playlist: { name: playlist.name, createdAt: playlist.createdAt, entries: [...order].flatMap(key => entries.get(key) ?? []) },
+        playlist: {
+            name: playlist.name, createdAt: playlist.createdAt, origin,
+            entries: [...order].flatMap(key => {
+                const entry = entries.get(key);
+                return entry ? [{ ...entry, ...(originTrackKeys.has(key) ? { fromOrigin: true } : {}) }] : [];
+            }),
+        },
     });
     if (new Blob([text]).size > MAX_FOLIA_PLAYLIST_BYTES) throw new Error('Folia playlist exceeds the supported size');
     return text;
 };
 
 export const downloadLocalPlaylist = async (playlist: LocalPlaylist, localSongs: LocalSong[]): Promise<'saved' | 'cancelled'> => {
-    const mixed = Boolean(playlist.remoteTracks?.length);
+    const mixed = Boolean(playlist.remoteTracks?.length || playlist.origin);
     const content = mixed ? serializeMixedFoliaPlaylist(playlist, localSongs) : serializeLocalPlaylistToM3u8(playlist, localSongs);
     const mimeType = mixed ? 'application/json' : 'application/vnd.apple.mpegurl';
     const fileName = `${sanitizeDownloadFileName(playlist.name, 'playlist')}.${mixed ? 'folia-playlist.json' : 'm3u8'}`;

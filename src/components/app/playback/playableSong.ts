@@ -1,7 +1,8 @@
 import type { SongResult } from '../../../types';
 import { omni } from '../../../services/onlineMusic/omni';
 import { isSongUnavailable } from '../../../services/onlineMusic/songAvailability';
-import { isLocalPlaybackSong, isNavidromePlaybackSong } from '../../../utils/appPlaybackGuards';
+import { getNavidromeConfig, isNavidromeTrackOnAccount } from '../../../services/navidromeService';
+import { isLocalPlaybackSong, isNavidromePlaybackSong, resolveNavidromePlaybackCarrier } from '../../../utils/appPlaybackGuards';
 // src/components/app/playback/playableSong.ts
 // The two "can this track be played" checks. They are two functions because they do not give the
 // same answer: a track its platform marks unavailable fails the queue's check and passes the
@@ -9,12 +10,15 @@ import { isLocalPlaybackSong, isNavidromePlaybackSong } from '../../../utils/app
 // utils/playbackNeighbors.ts with the index rules.
 
 /**
- * The queue's check, for stepping past tracks that cannot play: local and Navidrome tracks always
- * pass; any other track passes when it is not marked unavailable and its provider can play it.
+ * The queue's check also catches Navidrome entries whose original server is no longer configured.
  */
 export const isQueueSongPlayable = (song: SongResult): boolean => {
-    if (isLocalPlaybackSong(song) || isNavidromePlaybackSong(song)) {
-        return true;
+    if (isLocalPlaybackSong(song)) return true;
+    if (isNavidromePlaybackSong(song)) {
+        const track = resolveNavidromePlaybackCarrier(song);
+        if (!track || (!track.navidromeData.serverScope && track.navidromeData.streamUrl !== '')) return true;
+        const config = getNavidromeConfig();
+        return Boolean(config && isNavidromeTrackOnAccount(track, config));
     }
     return !isSongUnavailable(song) && omni.canPlaySong(song);
 };

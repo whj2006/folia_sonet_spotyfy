@@ -39,7 +39,7 @@ vi.mock('@/services/onlineMusic/onlineCoverFallback', () => ({
 }));
 
 import { feiniuProvider } from '@/services/onlineMusic/feiniuProvider';
-import { feiniuAlbumPage, feiniuArtistPage } from '@/services/onlineMusic/feiniuCatalog';
+import { feiniuAlbumPage, feiniuArtistPage, feiniuCatalog } from '@/services/onlineMusic/feiniuCatalog';
 
 const rawCover = (coverId: string) => `http://nas.lan:5666/music/api/v1/static/cover?coverId=${coverId}&size=480`;
 
@@ -87,5 +87,16 @@ describe('feiniu collection cover proxy exits', () => {
 
         expect(prewarmMock).toHaveBeenCalledWith([rawCover('c1'), '']);
         expect(page.items.map(item => item.coverUrl)).toEqual([`proxy:${rawCover('c1')}`, '']);
+    });
+
+    it('reads past the server limit when the whole collection is requested without a total', async () => {
+        const tracks = Array.from({ length: 501 }, (_, i) => ({ guid: String(i) }));
+        listMock.mockImplementation((_path, _query, offset: number, limit: number) => (
+            Promise.resolve({ items: tracks.slice(offset, offset + limit), total: 0 })
+        ));
+        const page = await feiniuCatalog.getPlaylistTracks!('playlist-1', 1000, 0);
+        expect(listMock.mock.calls.map(([, , offset, limit]) => [offset, limit])).toEqual([[0, 150], [150, 150], [300, 150], [450, 150]]);
+        expect(page.items.map(track => track.id)).toEqual(tracks.map(track => track.guid));
+        expect(page.hasMore).toBe(false);
     });
 });

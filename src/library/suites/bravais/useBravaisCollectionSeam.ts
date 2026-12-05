@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileDown, FolderSync, IdCard, ImagePlus, ListMusic, NotebookPen, PencilLine, WandSparkles } from 'lucide-react';
+import { FileDown, FolderSync, IdCard, ImagePlus, ListMusic, ListPlus, NotebookPen, PencilLine, RefreshCw, WandSparkles } from 'lucide-react';
 import type { SongResult, UnifiedSong } from '../../../types';
 import type { LibraryActionId, LibraryCollectionSurfaceProps } from '../../core/suite/suite.contract';
 import type { CollectionMutationController, CollectionMutationSnapshot, LibraryMutationResult } from '../../core/collection/mutations/mutations.contract';
@@ -147,6 +147,8 @@ export const useBravaisCollectionSeam = (input: BravaisCollectionSeamInput) => {
         if (offers('resync-all-folders')) items.push({ ...quick('resync-all-folders', FolderSync), label: t('localMusic.reimport'), disabled: pending, run: runMutation(c => c.resyncAllFolders()) });
         if (offers('organize-song-info')) items.push({ ...quick('organize-song-info', WandSparkles), label: t('localMusic.organizeSongInfo'), run: runMutation(c => c.organizeSongInfo()) });
         if (offers('export-playlist')) items.push({ ...quick('export-playlist', FileDown), label: t('localMusic.exportPlaylist'), disabled: pending, run: runMutation(c => c.exportPlaylist()) });
+        if (offers('save-to-folia')) items.push({ ...quick('save-to-folia', ListPlus), label: t('playlist.foliaSaveCollection'), disabled: pending, run: runMutation(c => c.saveToFolia()) });
+        if (offers('refresh-folia-origin')) items.push({ ...quick('refresh-folia-origin', RefreshCw), label: t('playlist.foliaRefreshOrigin'), disabled: pending, run: runMutation(c => c.refreshFoliaOrigin()) });
         if (offers('edit-entity')) {
             items.push({
                 ...quick('edit-entity', IdCard),

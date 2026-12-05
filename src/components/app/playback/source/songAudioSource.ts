@@ -1,7 +1,7 @@
 import { getLocalSong } from '../../../../services/db';
 import type { HifiTrackSource } from '../../../../services/hifi/hifiPlayback';
 import { ensureLocalSongCoverAsset, getAudioFromLocalSong, getFileFromLocalSong } from '../../../../services/localMusicService';
-import { getNavidromeConfig, navidromeApi } from '../../../../services/navidromeService';
+import { getNavidromeConfig, isNavidromeTrackOnAccount, navidromeApi } from '../../../../services/navidromeService';
 import { loadOnlineSongAudioSource, type LoadOnlineAudioSourceOptions } from '../../../../services/onlinePlayback';
 import { getPlaybackRepresentationForRevision } from '../../../../services/playbackRecovery/representationRegistry';
 import { buildLocalSourceRevision, buildNavidromeSourceRevision } from '../../../../services/playbackRecovery/sourceRevision';
@@ -75,7 +75,7 @@ export const loadQueuedSongHifiSource = async (song: SongResult): Promise<HifiTr
     }
     const carrier = isNavidromePlaybackSong(song) ? resolveNavidromePlaybackCarrier(song) : null;
     const config = carrier ? getNavidromeConfig() : null;
-    if (!carrier || !config) return null;
+    if (!carrier || !config || !isNavidromeTrackOnAccount(carrier, config)) return null;
     return { kind: 'navidrome', carrier, streamUrl: navidromeApi.getStreamUrl(config, carrier.navidromeData.id, 'raw') };
 };
 

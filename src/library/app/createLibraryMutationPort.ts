@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { UnifiedSong } from '../../types';
+import type { FoliaPlaylistOrigin } from '../../types/foliaPlaylist';
 import type { LocalGridViewCollectionDescriptor } from '../core/collection/collection.contract';
 import type { LibraryMutationPort, LibraryPlaylistOption } from '../core/shared/ports.contract';
 import { deleteFolderSongs, resyncAllFolders, resyncFolder } from '../../services/localMusicService';
@@ -12,6 +13,7 @@ import { FAVORITE_ALBUMS_CHANGED_EVENT } from './useLibraryHomeResources';
 import { useExploreFeedStore } from '../../stores/useExploreFeedStore';
 import { localCollectionCoverKey } from '../core/collection/cover/localCollectionCover';
 import { localCollectionCovers } from '../core/collection/cover/localCollectionCovers.service';
+import { canTransferCollection, refreshFoliaCollection, saveFoliaCollection } from './foliaCollectionTransfer';
 
 // src/library/app/createLibraryMutationPort.ts
 // 把首页 surface 上的来源动作装配成 Library Core 的变更端口：本地曲库与 Navidrome 的读写、
@@ -32,6 +34,7 @@ export type LibraryMutationPortDialogs = {
     editCover: (collection: LocalGridViewCollectionDescriptor) => void;
     organizeFolder: (collection: LocalGridViewCollectionDescriptor) => void;
     matchSong: (songId: string) => void;
+    confirmPlaylistOrigin: (origin: FoliaPlaylistOrigin) => Promise<boolean>;
 };
 
 export const createLibraryMutationPort = ({
@@ -47,6 +50,41 @@ export const createLibraryMutationPort = ({
     navidromePlaylists: LibraryPlaylistOption[];
     refreshNavidromePlaylists: () => Promise<void>;
 }): LibraryMutationPort => ({
+    folia: {
+        canSave: canTransferCollection,
+        save: async (collection) => {
+            if (!canTransferCollection(collection)) return;
+            try {
+                const playlist = await saveFoliaCollection(collection);
+                await surface.onRefreshLocalSongs();
+                surface.onStatusMessage?.({
+                    type: 'success',
+                    text: t('playlist.foliaCollectionSaved', { name: playlist.name, count: playlist.remoteTracks?.length ?? 0 }),
+                });
+            } catch (error) {
+                surface.onStatusMessage?.({ type: 'error', text: t('playlist.foliaCollectionSaveFailed') });
+                throw error;
+            }
+        },
+        refresh: async (playlistId) => {
+            try {
+                const added = await refreshFoliaCollection(playlistId, dialogs.confirmPlaylistOrigin);
+                if (added === null) return;
+                if (added === 'empty') {
+                    surface.onStatusMessage?.({ type: 'info', text: t('playlist.foliaCollectionEmpty') });
+                    return;
+                }
+                await surface.onRefreshLocalSongs();
+                surface.onStatusMessage?.({
+                    type: 'success',
+                    text: added ? t('playlist.foliaCollectionRefreshed', { count: added }) : t('playlist.foliaCollectionUpToDate'),
+                });
+            } catch (error) {
+                surface.onStatusMessage?.({ type: 'error', text: t('playlist.foliaCollectionRefreshFailed') });
+                throw error;
+            }
+        },
+    },
     local: {
         refresh: surface.onRefreshLocalSongs,
         editEntity: async (entityId) => dialogs.editEntity(entityId),

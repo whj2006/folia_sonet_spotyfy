@@ -71,7 +71,9 @@ export const normalizePlaybackSongSource = <T extends SongResult>(song: T): T & 
 
 export const canSaveInFoliaPlaylist = (song: SongResult): boolean => {
     const source = getPlaybackSourceRef(song);
-    return Boolean(source.mediaId && (source.kind === 'local' || source.kind === 'online'));
+    if (!source.mediaId) return false;
+    if (source.kind === 'navidrome') return resolveNavidromePlaybackCarrier(song)?.navidromeData.id === source.mediaId;
+    return source.kind === 'local' || source.kind === 'online';
 };
 
 export const getOnlineProviderIdForSong = (

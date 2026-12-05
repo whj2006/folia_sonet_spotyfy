@@ -12,9 +12,9 @@ Folia-CE 的 Sonnet 仓库已停止维护。它推荐新用户使用 [Folia Lite
 
 **0.7.30.0** 测试版适用于 ARM64 安卓设备，可以覆盖安装在使用相同签名的本分支旧版上。
 
-**[下载安卓 ARM64 APK](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-folia-playlists-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-folia-playlists.apk)** · [发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-folia-playlists-0.7.30.0)
+**[下载安卓 ARM64 APK](https://github.com/whj2006/folia_sonet_spotyfy/releases/download/android-folia-collection-transfer-0.7.30.0/Folia-Sonnet-Spotify-0.7.30.0-arm64-collection-transfer.apk)** · [发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-folia-collection-transfer-0.7.30.0)
 
-[APK 对应源码](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-folia-playlists-0.7.30.0) · [此版本的许可证](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-folia-playlists-0.7.30.0/LICENSE)
+[APK 对应源码](https://github.com/whj2006/folia_sonet_spotyfy/tree/android-folia-collection-transfer-0.7.30.0) · [此版本的许可证](https://github.com/whj2006/folia_sonet_spotyfy/blob/android-folia-collection-transfer-0.7.30.0/LICENSE)
 
 ## Spotify 配置
 
@@ -28,19 +28,19 @@ Folia-CE 的 Sonnet 仓库已停止维护。它推荐新用户使用 [Folia Lite
 
 ## Folia 歌单与模组市场
 
-在搜索结果的「收藏到歌单」中选择已有的 Folia 歌单，或新建一张。在线歌曲和本地歌曲可放在同一张歌单中，歌曲各自保留原音源。保存后可从「本地 → Folia 歌单」打开。混合歌单可导入、导出 Folia JSON；纯本地歌单仍可使用 M3U8。
+在搜索结果或歌曲菜单里选择「收藏到歌单」。在线、本地和 Navidrome 歌曲可以放在同一张 Folia 歌单中，继续使用各自的音源播放。保存后可从「本地 → Folia 歌单」打开。
+
+平台歌单或专辑详情提供「整张转存到 Folia」。打开转存副本后，点「从原歌单更新」可以补入新增歌曲并同步原曲目顺序。重复曲目只收一次，手动加入的歌和已保存的旧曲目都会保留。
+
+混合歌单可使用 Folia JSON 备份。导出的文件包含曲目信息与来源。换设备后，Navidrome 歌曲需要连接到原来的服务器，第一次从文件记载的原歌单更新时会显示确认窗口。纯本地歌单仍使用 M3U8。
 
 安卓模组市场使用 Folia 官方目录，支持按类别浏览、查看 Awesome-Folia 项目与兼容性。安装市场内的模组时会核验包的身份、版本、签名和摘要。需要 Folium 2 的模组须使用支持该接口的宿主。
 
 ## 本版更新
 
-本版发布于 2026 年 12 月 4 日，APK 基于提交 `5a17d35b3` 构建。
+本版新增整张歌单转存、从原歌单更新和 Navidrome 混合歌单。APK 对应源码见上方的发布标签。
 
-- 新增 Folia 混合歌单，支持本地和不同在线音源，并可导入、导出 Folia JSON。
-- YouTube Music 的公开歌曲支持访客搜索。
-- 模组市场适配官方分类与 Awesome-Folia 项目。安卓端会验证目录中的模组签名和摘要。
-
-[上一版发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-major-backports-0.7.30.0)
+[上一版发布说明](https://github.com/whj2006/folia_sonet_spotyfy/releases/tag/android-folia-playlists-0.7.30.0)
 
 ## 贡献者与许可证
 

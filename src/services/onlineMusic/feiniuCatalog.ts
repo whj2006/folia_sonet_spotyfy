@@ -3,6 +3,7 @@ import type { UnifiedSong } from '../../types';
 import { feiniuList, feiniuRequest } from './feiniuTransport';
 import { feiniuPage, normalizeFeiniuCollection, normalizeFeiniuSong } from './feiniuNormalize';
 import { backfillSongCovers, prewarmCollectionCovers, resolveProxiedCollectionCover } from './onlineCoverFallback';
+import { readAlignedPages } from './alignedPages';
 
 // src/services/onlineMusic/feiniuCatalog.ts
 // 歌单 / 专辑 / 歌手的曲目与详情。
@@ -26,11 +27,11 @@ const songPage = async (
     query: Record<string, string | number | boolean | undefined>,
     limit: number,
     offset: number,
-): Promise<ProviderPage<UnifiedSong>> => {
-    const { items, total } = await feiniuList<unknown>(path, query, offset, limit);
+): Promise<ProviderPage<UnifiedSong>> => readAlignedPages(async (pageSize, pageOffset) => {
+    const { items, total } = await feiniuList<unknown>(path, query, pageOffset, pageSize);
     // 飞牛的库里常有没嵌封面的文件，这里顺手借一张（有缓存，只补当前页头几首）。
-    return feiniuPage(await backfillSongCovers(items.map(normalizeFeiniuSong)), total, offset, limit);
-};
+    return feiniuPage(await backfillSongCovers(items.map(normalizeFeiniuSong)), total, pageOffset, pageSize);
+}, { offset, limit }, 150);
 
 export const feiniuCatalog: OnlineCatalogProvider = {
     canResolveSongCatalogRefs: song => song.sourceRef?.kind === 'online' && song.sourceRef.providerId === 'feiniu',

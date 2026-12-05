@@ -1,9 +1,10 @@
 import type { SongResult } from '../../types';
 import type { OnlineProviderId, ProviderSongMetadata } from '../../types/onlineMusic';
-import { getPlaybackSourceRef } from '../../utils/appPlaybackGuards';
+import { getPlaybackSourceRef, resolveNavidromePlaybackCarrier } from '../../utils/appPlaybackGuards';
 import { createProviderSongMetadata } from '../../utils/songMetadata';
 import { getOnlineMusicProvider } from './providerRegistry';
 import { requestSongCoverFallback, resolveProxiedSongCover } from './onlineCoverFallback';
+import { getNavidromeConfig, isNavidromeTrackOnAccount, navidromeApi } from '../navidromeService';
 
 // src/services/onlineMusic/songMetadata.ts
 
@@ -54,6 +55,13 @@ export const getSongCoverUrl = (song: SongResult | null | undefined, providerId?
     if (!song) return undefined;
     const coverUrl = getProviderSongMetadata(song, providerId).coverUrl;
     if (!coverUrl) {
+        const navidrome = resolveNavidromePlaybackCarrier(song);
+        if (navidrome) {
+            const config = getNavidromeConfig();
+            const coverId = navidrome.navidromeData.coverArtId;
+            return config && coverId && isNavidromeTrackOnAccount(navidrome, config)
+                ? navidromeApi.getCoverArtUrl(config, coverId, 600) : undefined;
+        }
         requestSongCoverFallback(song);
         return undefined;
     }

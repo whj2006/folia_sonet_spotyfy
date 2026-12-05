@@ -331,6 +331,8 @@ export interface NavidromeSong extends SongResult {
     navidromeData: {
         id: string;
         streamUrl: string;
+        coverArtId?: string;
+        serverScope?: string;
         coverArtUrl?: string;
         albumId: string;
         artistId: string;

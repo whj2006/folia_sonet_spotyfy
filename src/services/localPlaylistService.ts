@@ -2,6 +2,7 @@ import { LocalPlaylist, LocalSong, SongResult } from '../types';
 import { getFromCache, getLocalSongs, saveToCache } from './db';
 import { appendFoliaTracks } from './foliaPlaylistTracks';
 import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
+import type { FoliaPlaylistOrigin } from '../types/foliaPlaylist';
 
 const LOCAL_PLAYLISTS_CACHE_KEY = 'local_playlists';
 const FAVORITE_PLAYLIST_NAME = 'Liked Songs';
@@ -220,6 +221,7 @@ const normalizePlaylist = (playlist: LegacyLocalPlaylist): LocalPlaylist => ({
     songIds: resolvePlaylistSongIds(playlist),
     ...(Array.isArray(playlist.remoteTracks) ? { remoteTracks: playlist.remoteTracks } : {}),
     ...(Array.isArray(playlist.trackOrder) ? { trackOrder: playlist.trackOrder } : {}),
+    ...(playlist.origin ? { origin: playlist.origin } : {}),
     createdAt: typeof playlist.createdAt === 'number' ? playlist.createdAt : Date.now(),
     updatedAt: typeof playlist.updatedAt === 'number' ? playlist.updatedAt : Date.now(),
     isFavorite: Boolean(playlist.isFavorite),
@@ -327,13 +329,19 @@ export const removeDeletedSongIdsFromPlaylists = (songIds: readonly string[]): P
     if (lists.some((playlist, index) => playlist !== before[index])) await persistPlaylists(lists);
 });
 
-export const createLocalPlaylist = (name: string, songs: LocalSong[] = [], foliaSongs?: readonly SongResult[]): Promise<LocalPlaylist> => withPlaylists(async () => {
+export const createLocalPlaylist = (
+    name: string,
+    songs: LocalSong[] = [],
+    foliaSongs?: readonly SongResult[],
+    origin?: FoliaPlaylistOrigin,
+): Promise<LocalPlaylist> => withPlaylists(async () => {
     const playlists = await readLocalPlaylists();
     const now = Date.now();
     const playlist: LocalPlaylist = {
         id: createPlaylistId(),
         name: name.trim(),
         songIds: dedupeSongIds(songs.map(song => song.id)),
+        ...(origin ? { origin } : {}),
         createdAt: now,
         updatedAt: now,
     };

@@ -774,6 +774,18 @@ export const createCollectionMutationController = (
                     : undefined
             ));
         },
+        saveToFolia: () => {
+            const { descriptor, port } = inputs;
+            return runSourceAction('saveToFolia', () => port.folia?.save(descriptor));
+        },
+        refreshFoliaOrigin: () => {
+            const { descriptor, port } = inputs;
+            return runSourceAction('refreshFoliaOrigin', () => (
+                descriptor.source === 'local' && descriptor.playlistId
+                    ? port.folia?.refresh(descriptor.playlistId)
+                    : undefined
+            ));
+        },
         addToPlaylist: (playlistId, tracks) => runSourceAction(
             'addToPlaylist',
             () => inputs.port.navidrome?.addToPlaylist?.(playlistId, tracks),

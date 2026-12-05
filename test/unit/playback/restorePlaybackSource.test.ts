@@ -59,6 +59,7 @@ vi.mock('@/services/localMusicService', () => ({
 vi.mock('@/services/localLibraryEntityRepository', () => ({ getLocalLibraryCatalogSnapshot: vi.fn() }));
 vi.mock('@/services/navidromeService', () => ({
     getNavidromeConfig: vi.fn(() => null),
+    isNavidromeTrackOnAccount: vi.fn(() => true),
     navidromeApi: { getStreamUrl: () => 'https://navi.test/stream/n1', getSong: async () => null },
 }));
 vi.mock('@/services/playbackAdapters', () => ({
@@ -79,7 +80,7 @@ import { installPlaybackFailedListener } from '@/services/hostExtensionHooks';
 import { getLocalSongs } from '@/services/db';
 import { ensureLocalSongCoverAsset, getAudioFromLocalSong } from '@/services/localMusicService';
 import { getLocalLibraryCatalogSnapshot } from '@/services/localLibraryEntityRepository';
-import { getNavidromeConfig } from '@/services/navidromeService';
+import { getNavidromeConfig, isNavidromeTrackOnAccount } from '@/services/navidromeService';
 import { applyLocalLibraryEntityDisplay, buildUnifiedLocalSong } from '@/services/playbackAdapters';
 import { resolveLocalSongLyrics } from '@/utils/lyrics/localSongLyrics';
 import { noteWholeQueueWrite, wholeQueueWritesSoFar } from '@/services/wholeQueueWrites';
@@ -554,6 +555,14 @@ describe('restorePlaybackSourceForSong after a whole-queue write', () => {
 
         beforeEach(() => {
             vi.mocked(getNavidromeConfig).mockReturnValue({ serverUrl: 'https://navi.test' } as never);
+        });
+
+        it('does not restore a saved song against a different server', async () => {
+            vi.mocked(isNavidromeTrackOnAccount).mockReturnValueOnce(false);
+            const before = afterAWrite(navidromeSong, [navidromeSong]);
+            const { result, persistLastPlaybackCache } = restoreOf(navidromeSong, before);
+            await expect(result).resolves.toBe('failed');
+            expect(persistLastPlaybackCache).not.toHaveBeenCalled();
         });
 
         it('saves the store\'s queue of now with the restored song in its place, and none put in front', async () => {

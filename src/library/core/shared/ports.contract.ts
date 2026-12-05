@@ -1,5 +1,5 @@
 import type { SongResult, StatusMessage } from '../../../types';
-import type { LocalGridViewCollectionDescriptor, OnlineGridViewCollectionDescriptor } from '../collection/collection.contract';
+import type { LibraryCollectionDescriptor, LocalGridViewCollectionDescriptor, OnlineGridViewCollectionDescriptor } from '../collection/collection.contract';
 
 // src/library/core/shared/ports.contract.ts
 // 宿主提供给 Library Core 的端口：播放端口（交给应用的播放控制器）与变更动作的来源端口
@@ -87,6 +87,11 @@ export interface LibraryNavidromeMutationPort {
 export interface LibraryMutationPort {
     local?: LibraryLocalMutationPort;
     navidrome?: LibraryNavidromeMutationPort;
+    folia?: {
+        canSave(collection: LibraryCollectionDescriptor): boolean;
+        save(collection: LibraryCollectionDescriptor): Promise<void>;
+        refresh(playlistId: string): Promise<void>;
+    };
     /** 集合在上游变了（删歌、订阅）：刷新账户里的歌单列表等。 */
     onCollectionMutated?: () => Promise<void> | void;
     /** renderer 把动作结果翻译成文案后经由这里显示；控制器自己只返回判别式。 */

@@ -5,7 +5,7 @@ import type { CollectionResourceKind } from '../../shared/resource.contract';
 import type { LibraryCapability } from '../../shared/capability.contract';
 import type { LibraryMutationPort } from '../../shared/ports.contract';
 import { supportsLocalCollectionCover } from '../cover/localCollectionCover';
-import { getPlaybackSongKey } from '../../../../utils/appPlaybackGuards';
+import { getPlaybackSongKey, isNavidromePlaybackSong } from '../../../../utils/appPlaybackGuards';
 import type {
     CollectionMutationBranches,
     CollectionMutationCapabilities,
@@ -164,9 +164,10 @@ export const isSerializedRemoval = (kind: CollectionEntryRemovalKind | null): bo
 );
 
 /** 本地歌曲在歌单里的 id：与 localPlaylistService 按 songId 删除的语义一致。 */
-export const localPlaylistSongIdOf = (track: SongResult): string => (
-    (track as UnifiedSong).localRef?.songId || (track.sourceRef?.kind === 'online' ? getPlaybackSongKey(track) : String(track.id))
-);
+export const localPlaylistSongIdOf = (track: SongResult): string => {
+    if (track.sourceRef?.kind === 'online' || isNavidromePlaybackSong(track)) return getPlaybackSongKey(track);
+    return (track as UnifiedSong).localRef?.songId ?? String(track.id);
+};
 
 /** 「匹配在线信息」只对带本地引用的歌有意义。 */
 export const localSongIdOf = (track: SongResult): string | null => (track as UnifiedSong).localRef?.songId ?? null;
@@ -238,6 +239,8 @@ export const resolveCollectionMutationCapabilities = ({
             Boolean(local && local.type === 'playlist' && local.playlistId && port.local?.exportPlaylist),
             pending,
         ),
+        saveToFolia: gated(Boolean(descriptor && port.folia?.canSave(descriptor)), pending),
+        refreshFoliaOrigin: gated(Boolean(local?.playlistId && local.canRefreshFromOrigin && port.folia), pending),
         addToPlaylist: gated(branches.canAddNavidromeToPlaylist && Boolean(port.navidrome?.addToPlaylist), pending),
         createPlaylist: gated(branches.canAddNavidromeToPlaylist && Boolean(port.navidrome?.createPlaylist), pending),
         editEntity: gated(branches.isLocalEntityCollection && Boolean(port.local?.editEntity), false),

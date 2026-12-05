@@ -197,7 +197,7 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
             // Navidrome 的「我喜欢」是星标（与播放页的红心同一个星标集合）。
             const ids = targetSongs.map(navidromeIdOf);
             const allStarred = ids.length > 0 && ids.every(id => Boolean(id) && starredNavidromeSongIds.has(id!));
-            return [likedRow(allStarred), ...navidromePlaylists];
+            return [likedRow(allStarred), ...foliaRows, ...navidromePlaylists];
         }
 
         return [];
@@ -271,7 +271,7 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
                     const isLikedRow = String(playlistId) === LIKED_ENTRY_ID;
                     try {
                         if (!currentSong) throw new Error('Selected playlist is unavailable');
-                        if ((isLocal || isOnline) && String(playlistId).startsWith(FOLIA_ROW_PREFIX)) {
+                        if (String(playlistId).startsWith(FOLIA_ROW_PREFIX)) {
                             await onAddSongsToLocalPlaylist(String(playlistId).slice(FOLIA_ROW_PREFIX.length), targetSongs);
                             return;
                         }
@@ -311,21 +311,23 @@ export const AddToPlaylistHost: React.FC<AddToPlaylistHostProps> = ({
                 onCreateNamed={(isLocal || isOnline || isNavidrome) ? async (name) => {
                     if (!currentSong) return;
                     try {
-                        if (isLocal || isOnline) {
-                            await onCreateLocalPlaylistWithSongs(name, targetSongs);
-                            return;
-                        }
-
-                        if (isNavidrome) {
-                            await onCreateNavidromePlaylistWithSongs(name, targetSongs);
-                            await refreshNavidromePlaylists();
-                        }
+                        await onCreateLocalPlaylistWithSongs(name, targetSongs);
                     } catch (error) {
                         reportFailure(error);
                     }
                 } : undefined}
-                createLabel={t(isNavidrome ? 'navidrome.createPlaylist' : 'playlist.createFoliaPlaylist')}
-                alternateCreate={canCreateOnline ? {
+                createLabel={t('playlist.createFoliaPlaylist')}
+                alternateCreate={isNavidrome ? {
+                    label: t('playlist.createProviderPlaylist', { provider: t('navidrome.title') }),
+                    onCreateNamed: async (name) => {
+                        try {
+                            await onCreateNavidromePlaylistWithSongs(name, targetSongs);
+                            await refreshNavidromePlaylists();
+                        } catch (error) {
+                            reportFailure(error);
+                        }
+                    },
+                } : canCreateOnline ? {
                     label: t('playlist.createProviderPlaylist', { provider: onlineProviderLabel }),
                     onCreateNamed: async (name) => {
                         try {

@@ -29,6 +29,7 @@ import {
     NavidromeCapabilities,
     NavidromeServerProfile,
 } from '../types/navidrome';
+import { sha256HexSync } from '../utils/sha256';
 import md5 from 'blueimp-md5';
 
 // LocalStorage key for config
@@ -164,6 +165,15 @@ export const clearStableUrlSaltCache = (): void => {
 
 const getStableUrlAuthCacheKey = (config: NavidromeConfig): string => (
     md5(JSON.stringify([config.serverUrl, config.username, config.passwordHash]))
+);
+
+/** Identifies the server and account that own a track without including its password or token. */
+export const navidromeAccountScope = (config: NavidromeConfig): string => (
+    sha256HexSync(JSON.stringify(['navidrome', config.serverUrl.trim().replace(/\/+$/, ''), config.username]))
+);
+
+export const isNavidromeTrackOnAccount = (song: NavidromeSong, config: NavidromeConfig): boolean => (
+    !song.navidromeData.serverScope || song.navidromeData.serverScope === navidromeAccountScope(config)
 );
 
 const buildStableUrlAuthParams = (config: NavidromeConfig, scope: string): URLSearchParams => {
@@ -691,6 +701,8 @@ export const navidromeApi = {
             navidromeData: {
                 id: song.id,
                 streamUrl: navidromeApi.getStreamUrl(config, song.id),
+                coverArtId,
+                serverScope: navidromeAccountScope(config),
                 coverArtUrl,
                 albumId: song.albumId,
                 artistId: song.artistId,

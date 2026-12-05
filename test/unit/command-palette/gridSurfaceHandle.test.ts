@@ -167,6 +167,8 @@ const fakeController = (snapshot: CollectionMutationSnapshot) => {
         resyncFolder: vi.fn(ok),
         resyncAllFolders: vi.fn(ok),
         exportPlaylist: vi.fn(ok),
+        saveToFolia: vi.fn(ok),
+        refreshFoliaOrigin: vi.fn(ok),
         addToPlaylist: vi.fn(ok),
         createPlaylist: vi.fn(ok),
         editEntity: vi.fn(ok),
